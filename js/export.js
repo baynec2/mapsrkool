@@ -51,7 +51,7 @@
     const parts = [];
     parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
     parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f3(W)}mm" height="${f3(H)}mm" viewBox="0 0 ${f3(W)} ${f3(H)}">`);
-    parts.push(`<title>${o.title || 'LaserMaps layer'}</title>`);
+    parts.push(`<title>${o.title || 'mapsrkool layer'}</title>`);
     if (layer.engrave.length)
       parts.push(`<g id="ENGRAVE_raster_black"><path fill="${COLORS.engrave}" fill-rule="evenodd" stroke="none" d="${svgPathData(layer.engrave, H, true)}"/></g>`);
     if (layer.score.length)
@@ -189,8 +189,8 @@
       push(data);
       push('\nendstream');
     });
-    const safeTitle = (title || 'LaserMaps').replace(/[()\\]/g, '');
-    obj(5, () => push(`<< /Title (${safeTitle}) /Producer (LaserMaps) >>`));
+    const safeTitle = (title || 'mapsrkool').replace(/[()\\]/g, '');
+    obj(5, () => push(`<< /Title (${safeTitle}) /Producer (mapsrkool) >>`));
     const xref = len;
     let x = `xref\n0 6\n0000000000 65535 f \n`;
     for (let i = 1; i <= 5; i++) x += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
@@ -283,7 +283,7 @@
       return `<tr><td>Icon ${esc(lab)} (${ic.size} mm) at ${(+ic.lat).toFixed(5)}, ${(+ic.lng).toFixed(5)}</td><td>${how}</td></tr>`;
     }).join('');
     const totalT = (s.thickness * N).toFixed(1);
-    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LaserMaps — ${esc(meta.place || 'map')} — start here</title>
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>mapsrkool — ${esc(meta.place || 'map')} — start here</title>
 <style>
 body{font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#222}
 h1{font-size:26px;margin-bottom:0}h2{margin-top:34px;border-bottom:2px solid #e3d3b8;padding-bottom:4px}
@@ -295,7 +295,7 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 .preview{border:1px solid #ddd;border-radius:6px;padding:10px;background:#faf7f2;max-width:520px}
 </style></head><body>
 <h1>Your laser-cut map: ${esc(meta.place || 'Custom location')}</h1>
-<div class="sub">Made with LaserMaps on ${esc(meta.date)} · map data © OpenStreetMap contributors (ODbL)</div>
+<div class="sub">Made with mapsrkool on ${esc(meta.date)} · map data © OpenStreetMap contributors (ODbL)</div>
 
 <h2>At a glance</h2>
 <table>
@@ -360,12 +360,12 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
   async function buildZip(result, s, meta, onStatus) {
     const zip = new root.JSZip();
     const N = result.layers.length;
-    const folder = zip.folder(meta.slug || 'lasermap');
+    const folder = zip.folder(meta.slug || 'mapsrkool');
     const files = {};
     for (const l of result.layers) {
       onStatus && onStatus(`Writing layer ${l.n} files…`);
       const name = layerName(l.n, N);
-      const title = `${meta.place || 'LaserMap'} - layer ${l.n} of ${N}`;
+      const title = `${meta.place || 'mapsrkool'} - layer ${l.n} of ${N}`;
       folder.file(`pdf/${name}.pdf`, await layerPDF(l, s, title));
       folder.file(`svg/${name}.svg`, layerSVG(l, s, { title: esc(title) }));
     }
@@ -376,7 +376,7 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
         const ss = Object.assign({}, s, { W: lay.w, H: lay.h });
         files.sheet = `pdf/All-${N}-layers_one-sheet.pdf`;
         files.sheetW = lay.w; files.sheetH = lay.h;
-        folder.file(files.sheet, await layerPDF(sheet, ss, `${meta.place || 'LaserMap'} - all layers`));
+        folder.file(files.sheet, await layerPDF(sheet, ss, `${meta.place || 'mapsrkool'} - all layers`));
         folder.file(`svg/All-${N}-layers_one-sheet.svg`, layerSVG(sheet, ss, { title: 'all layers' }));
       }
     }

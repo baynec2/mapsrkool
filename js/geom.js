@@ -1,7 +1,7 @@
 /*
  * geom.js — geometry helpers built on Clipper (polygon booleans + offsetting).
  *
- * Coordinate conventions used throughout LaserMaps:
+ * Coordinate conventions used throughout mapsrkool:
  *   - "mm" coordinates: millimetres on the finished piece, origin bottom-left,
  *     x to the right, y UP (same orientation as the map, and as PDF).
  *   - Clipper paths: arrays of {X, Y} integers = mm * SCALE.

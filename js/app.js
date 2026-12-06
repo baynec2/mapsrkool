@@ -1,4 +1,4 @@
-/* app.js — LaserMaps user interface. */
+/* app.js — mapsrkool user interface. */
 (function () {
   'use strict';
   const $ = (id) => document.getElementById(id);
@@ -55,7 +55,8 @@
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
-  let raw = null;        // { json, bbox, cats: Set }
+  let raw = null;        // downloaded data: { id, json, bbox (covers the frame + margin), cats: Set, elev }
+  let cur = null;        // the frame used for the last build: { bbox, center, areaText }
   let result = null;     // build output
   let built = null;      // settings snapshot used for result
   // UI headings use the same Oswald the titles are engraved in (bundled, no network)
@@ -69,6 +70,51 @@
   let previewMode = 'stack';
   let viewer = null; // 3D viewer, created on first use
   let place = st.place || '';
+
+  // ---------------- saved map data (IndexedDB) ----------------
+  /** Downloaded areas are kept on this computer so reloads and revisits don't download again. */
+  const AreaCache = (() => {
+    const KEEP = 6;
+    let meta = []; // [{ id, bbox, cats, hasElev, ts }]
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((res, rej) => {
+      const r = indexedDB.open('lasermaps', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('meta', { keyPath: 'id' }); r.result.createObjectStore('data', { keyPath: 'id' }); };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    }));
+    const req = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    async function init() {
+      try { meta = await req((await db()).transaction('meta').objectStore('meta').getAll()); } catch (e) { meta = []; }
+    }
+    function lookup(b, cats) {
+      const ok = meta.filter((m) => covers(m.bbox, b) && cats.every((k) => m.cats.includes(k)));
+      return ok.sort((a, c) => c.ts - a.ts)[0] || null;
+    }
+    async function load(id) {
+      const d = await req((await db()).transaction('data').objectStore('data').get(id));
+      const m = meta.find((x) => x.id === id);
+      m.ts = Date.now();
+      return { id, json: d.json, elev: d.elev || null, bbox: m.bbox, cats: new Set(m.cats) };
+    }
+    async function store(r) {
+      try {
+        const m = { id: r.id, bbox: r.bbox, cats: [...r.cats], hasElev: !!r.elev, ts: Date.now() };
+        meta = meta.filter((x) => x.id !== r.id).concat(m);
+        const old = meta.sort((a, c) => c.ts - a.ts).slice(KEEP);
+        meta = meta.slice(0, KEEP);
+        const tx = (await db()).transaction(['meta', 'data'], 'readwrite');
+        tx.objectStore('meta').put(m);
+        tx.objectStore('data').put({ id: r.id, json: r.json, elev: r.elev || null });
+        for (const o of old) { tx.objectStore('meta').delete(o.id); tx.objectStore('data').delete(o.id); }
+      } catch (e) { console.warn('could not save map data', e); }
+    }
+    async function clear() {
+      meta = [];
+      try { const tx = (await db()).transaction(['meta', 'data'], 'readwrite'); tx.objectStore('meta').clear(); tx.objectStore('data').clear(); } catch (e) { /* ignore */ }
+    }
+    return { init, lookup, load, store, clear, count: () => meta.length };
+  })();
 
   // ---------------- map ----------------
   const map = L.map('map', { zoomSnap: 0.1, zoomDelta: 0.5, wheelPxPerZoomLevel: 90 }).setView([st.view.lat, st.view.lng], st.view.z);
@@ -93,7 +139,7 @@
     const r = frameRect();
     const nw = map.containerPointToLatLng([r.x, r.y]);
     const se = map.containerPointToLatLng([r.x + r.w, r.y + r.h]);
-    lastBBox = { n: nw.lat, w: nw.lng, s: se.lat, e: se.lng };
+    lastBBox = { n: nw.lat, w: nw.lng, s: se.lat, e: se.lng, wh: st.W / st.H };
     return lastBBox;
   }
   function shapePath(r) {
@@ -563,43 +609,55 @@
       W: st.W, H: st.H, shape: st.shape, border: st.border, layers: st.layers, thickness: st.thickness,
       widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides,
       style: st.style, materials: st.materials.slice(0, st.layers), minStrip: st.minStrip, looseMin: st.looseMin,
-      label: resolvedLabel(raw && raw.center),
+      label: resolvedLabel(cur && cur.center),
       pins: { on: st.pins, d: 3 }, bed: { w: Math.max(bw, bh), h: Math.min(bw, bh) },
       cats: JSON.parse(JSON.stringify(st.cats)),
       depth: Object.assign({}, st.depth),
     };
   }
-  function bboxSame(a, b) {
-    if (!a || !b) return false;
-    const tol = Math.max(Math.abs(a.n - a.s), Math.abs(a.e - a.w)) * 0.002;
-    return ['n', 's', 'e', 'w'].every((k) => Math.abs(a[k] - b[k]) < tol);
-  }
   const needDepth = () => st.style !== 'lattice' && st.cats.water.on && isDepth(st.cats.water.mode) && st.layers >= 3;
   const needElev = () => (st.mode === 'print' ? st.print.terrain : needDepth());
+  /** True if pressing the button has to download something. */
   function needsFetch() {
-    if (needsOverpass()) return true;
-    return needElev() && !raw.elev;
+    if (missingCats().length) return true;
+    if (raw && covers(raw.bbox, frameBBox())) return needElev() && !raw.elev;
+    const hit = AreaCache.lookup(frameBBox(), wantedCats());
+    return !hit || (needElev() && !hit.hasElev);
   }
-  function needsOverpass() {
-    if (!raw) return true;
-    if (Math.abs(raw.W / raw.H - st.W / st.H) > 1e-3) return true;
-    if (!bboxSame(raw.bbox, frameBBox())) return true;
-    return CATS.some((c) => catOn(c.key) && !raw.cats.has(c.key));
+  // Downloaded data covers the frame plus a margin, so small pans and zooms reuse it.
+  const PAD = 0.1;
+  const padBBox = (b) => { const dy = (b.n - b.s) * PAD, dx = (b.e - b.w) * PAD; return { n: b.n + dy, s: b.s - dy, e: b.e + dx, w: b.w - dx }; };
+  const covers = (o, b) => !!(o && b) && b.n <= o.n + 1e-9 && b.s >= o.s - 1e-9 && b.e <= o.e + 1e-9 && b.w >= o.w - 1e-9;
+  const wantedCats = () => CATS.filter((c) => catOn(c.key)).map((c) => c.key);
+  /** Categories still to download for the current frame ([] = nothing to download). */
+  function missingCats() {
+    const fb = frameBBox();
+    if (!raw || !covers(raw.bbox, fb)) {
+      const hit = AreaCache.lookup(fb, wantedCats());
+      return hit ? [] : wantedCats();
+    }
+    return wantedCats().filter((k) => !raw.cats.has(k));
   }
+  function needsOverpass() { return missingCats().length > 0 || !raw || !covers(raw.bbox, frameBBox()); }
   function markStale() {
     const stale = needsFetch();
-    $('genBtn').textContent = raw && stale ? 'Download this area & rebuild' : result ? 'Rebuild preview' : 'Build preview';
+    const miss = missingCats();
+    const partial = raw && covers(raw.bbox, frameBBox()) && miss.length;
+    const names = miss.map((k) => CATS.find((c) => c.key === k).label.split(' (')[0].toLowerCase());
+    $('genBtn').textContent = !stale ? (result ? 'Rebuild preview' : 'Build preview')
+      : partial ? `Download ${names.length > 2 ? names.length + ' more features' : names.join(' & ')} & rebuild`
+      : raw || result ? 'Download this area & rebuild' : 'Build preview';
     $('genBtn').classList.toggle('stale', stale && !!raw);
   }
   let timer = null;
   function changed(refetchHint) {
     save(); drawFrame(); markStale();
     if (typeof refetchHint === 'boolean' && refetchHint) renderIcons();
-    if (raw && !needsFetch() && !refetchHint) {
+    if (raw && !needsFetch()) {
       clearTimeout(timer);
       timer = setTimeout(() => run(false), 350);
     } else if (result) {
-      setStatus('Settings changed — press the button to download this area and rebuild.');
+      setStatus('Settings changed. Press the button to download what is missing and rebuild.');
     }
   }
   const setStatus = (msg, err) => { const s = $('status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); };
@@ -612,29 +670,50 @@
     $('genBtn').disabled = true;
     try {
       if (needsFetch() && !allowFetch) return;
-      if (needsOverpass()) {
+      // the frame is measured on the map; re-measure if the proportions changed while it was hidden
+      if (!lastBBox || Math.abs(lastBBox.wh - st.W / st.H) > 1e-6 || (needsFetch() && !raw)) {
         if (!$('mapWrap').classList.contains('on')) { showTab('map'); await nextFrame(); }
+      }
+      const fb = frameBBox();
+      if (!raw || !covers(raw.bbox, fb)) { // try data saved on this computer first
+        const hit = AreaCache.lookup(fb, wantedCats());
+        if (hit) { setStatus('Loading saved map data…'); await nextFrame(); raw = await AreaCache.load(hit.id); }
+      }
+      if (needsOverpass()) {
         const a = areaInfo();
-        if (a.km2 > 120 && !confirm(`That's a big area (${a.km2.toFixed(0)} km²). Downloading may take a long time or fail, and streets will be extremely fine at this size. Continue?`)) return;
-        if (catOn('buildings') && a.km2 > 8 && !confirm('Buildings are switched on for a large area — this can be a huge download. Continue?')) return;
-        const cats = new Set(CATS.filter((c) => catOn(c.key)).map((c) => c.key));
-        const onCats = {}; cats.forEach((k) => (onCats[k] = true));
-        const bbox = a.b;
+        const reuse = raw && covers(raw.bbox, fb);
+        const want = reuse ? missingCats() : wantedCats();
+        if (!reuse && a.km2 > 120 && !confirm(`That's a big area (${a.km2.toFixed(0)} km²). Downloading may take a long time or fail, and streets will be extremely fine at this size. Continue?`)) return;
+        if (want.includes('buildings') && a.km2 > 8 && !confirm('Buildings are switched on for a large area — this can be a huge download. Continue?')) return;
+        const bbox = reuse ? raw.bbox : padBBox(fb);
+        const onCats = {}; want.forEach((k) => (onCats[k] = true));
+        if (reuse) setStatus(`Downloading ${want.join(', ').replace(/_/g, ' ')} for this area…`);
         const json = await LMOsm.fetchOverpass(LMOsm.buildQuery(bbox, onCats), setStatus);
-        raw = { json, bbox, cats, W: st.W, H: st.H, center: a.center, areaText: `${a.wKm} × ${a.hKm} km (scale ≈ 1:${a.scale.toLocaleString()})` };
+        if (reuse) { // merge the new features in
+          const seen = new Set(raw.json.elements.map((e) => e.type + e.id));
+          for (const e of json.elements || []) if (!seen.has(e.type + e.id)) raw.json.elements.push(e);
+          want.forEach((k) => raw.cats.add(k));
+        } else {
+          raw = { id: Date.now().toString(36), json, bbox, cats: new Set(want) };
+        }
+        AreaCache.store(raw).then(renderCacheNote);
       }
       if (needElev() && !raw.elev) {
-        try { raw.elev = await LMBathy.fetchElevation(raw.bbox, setStatus); }
+        try { raw.elev = await LMBathy.fetchElevation(raw.bbox, setStatus); AreaCache.store(raw).then(renderCacheNote); }
         catch (e) { console.warn(e); setStatus(st.mode === 'print' ? 'Could not download elevation data; the base will be flat.' : 'Could not download water-depth data; water will be cut as one level.'); }
+      }
+      { // what the current frame shows (the data may cover more)
+        const a = areaInfo();
+        cur = { bbox: fb, center: a.center, areaText: `${a.wKm} × ${a.hKm} km (scale ≈ 1:${a.scale.toLocaleString()})` };
       }
       if (st.mode === 'print') { await runPrint(); return; }
       const s = settingsForBuild();
       setStatus('Reading map data…'); await nextFrame();
-      const proj = LMOsm.makeProjection(raw.bbox, s.W, s.H);
+      const proj = LMOsm.makeProjection(cur.bbox, s.W, s.H);
       const data = LMOsm.parse(raw.json, proj, s.W, s.H);
       if (needDepth() && raw.elev) {
-        const key = s.W + 'x' + s.H;
-        if (!raw.grid || raw.gridKey !== key) { raw.grid = LMBathy.sampleGrid(raw.elev, raw.bbox, s.W, s.H, Math.max(s.W, s.H) / 450); raw.gridKey = key; }
+        const key = s.W + 'x' + s.H + JSON.stringify(cur.bbox);
+        if (!raw.grid || raw.gridKey !== key) { raw.grid = LMBathy.sampleGrid(raw.elev, cur.bbox, s.W, s.H, Math.max(s.W, s.H) / 450); raw.gridKey = key; }
         data.depthGrid = raw.grid;
       }
       s.icons = st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, mode: ic.mode, lat: ic.lat, lng: ic.lng, x, y }; });
@@ -662,9 +741,9 @@
 
   // ---------------- 3D print ----------------
   function printSettings() {
-    const b = raw.bbox;
+    const b = cur.bbox;
     const widthM = (LMOsm.mercX(b.e) - LMOsm.mercX(b.w)) * Math.cos(((b.s + b.n) / 2) * Math.PI / 180);
-    const label = resolvedLabel(raw.center);
+    const label = resolvedLabel(cur.center);
     label.on = label.on && st.print.on.title;
     const cats = {};
     for (const c of CATS) cats[c.key] = { on: catOn(c.key), mode: 1 };
@@ -673,12 +752,12 @@
   async function runPrint() {
     const s = printSettings();
     setStatus('Reading map data…'); await nextFrame();
-    const proj = LMOsm.makeProjection(raw.bbox, s.W, s.H);
+    const proj = LMOsm.makeProjection(cur.bbox, s.W, s.H);
     const data = LMOsm.parse(raw.json, proj, s.W, s.H);
     let grid = null;
     if (s.print.terrain && raw.elev) {
-      const key = 'p' + s.W + 'x' + s.H;
-      if (!raw.pgrid || raw.pgridKey !== key) { raw.pgrid = LMBathy.blur(LMBathy.sampleGrid(raw.elev, raw.bbox, s.W, s.H, Math.max(s.W, s.H) / 240), 1, 2); raw.pgridKey = key; }
+      const key = 'p' + s.W + 'x' + s.H + JSON.stringify(cur.bbox);
+      if (!raw.pgrid || raw.pgridKey !== key) { raw.pgrid = LMBathy.blur(LMBathy.sampleGrid(raw.elev, cur.bbox, s.W, s.H, Math.max(s.W, s.H) / 240), 1, 2); raw.pgridKey = key; }
       grid = raw.pgrid;
     }
     s.icons = st.print.on.icons ? st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, x, y }; }) : [];
@@ -763,7 +842,7 @@
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === m));
     $('tagline').textContent = m === 'print' ? 'Multi-colour 3D-printable city maps' : 'Layered street maps for laser cutting';
     $('dlBtn').textContent = m === 'print' ? '⬇ Download 3D print files (.zip)' : '⬇ Download laser files (.zip)';
-    document.title = m === 'print' ? 'LaserMaps: 3D-printable city maps' : 'LaserMaps — layered wooden street maps for laser cutting';
+    document.title = m === 'print' ? 'mapsrkool: 3D-printable city maps' : 'mapsrkool — layered wooden street maps for laser cutting';
   }
   document.querySelectorAll('#mode button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === st.mode) return;
@@ -885,7 +964,7 @@
     if (!viewer) return;
     const a = document.createElement('a');
     a.href = viewer.screenshot();
-    a.download = `lasermap-3d-${(place || 'map').toLowerCase().replace(/[^\w]+/g, '-')}.png`;
+    a.download = `mapsrkool-3d-${(place || 'map').toLowerCase().replace(/[^\w]+/g, '-')}.png`;
     a.click();
   });
 
@@ -894,12 +973,12 @@
     if (!result) return;
     $('dlBtn').disabled = true;
     try {
-      const nm = (place || `map ${raw.center[0].toFixed(3)} ${raw.center[1].toFixed(3)}`);
-      const slug = 'lasermap-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + (result.kind === 'print' ? '-3d-print' : `-${built.layers}L`);
+      const nm = (place || `map ${cur.center[0].toFixed(3)} ${cur.center[1].toFixed(3)}`);
+      const slug = 'mapsrkool-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + (result.kind === 'print' ? '-3d-print' : `-${built.layers}L`);
       const meta = {
         place: nm, slug, date: new Date().toISOString().slice(0, 10),
-        areaText: raw.areaText, center: `${raw.center[0].toFixed(5)}, ${raw.center[1].toFixed(5)}`,
-        bbox: raw.bbox,
+        areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}`,
+        bbox: cur.bbox,
       };
       const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, built, meta, setStatus);
       const a = document.createElement('a');
@@ -917,6 +996,13 @@
   });
 
   // ---------------- init ----------------
+  AreaCache.init().then(() => { markStale(); renderCacheNote(); });
+  function renderCacheNote() {
+    const n = AreaCache.count();
+    $('cacheNote').hidden = !n;
+    $('cacheNote').innerHTML = `${n} map area${n === 1 ? '' : 's'} saved on this computer for quick rebuilds. <button type="button" class="link" id="cacheClear">Clear</button>`;
+    $('cacheClear').onclick = async () => { await AreaCache.clear(); raw = null; renderCacheNote(); markStale(); };
+  }
   setMode(st.mode);
   renderPrintUI();
   syncSizeInputs();

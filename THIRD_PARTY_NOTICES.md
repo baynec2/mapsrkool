@@ -1,6 +1,6 @@
 # Third-party notices
 
-LaserMaps bundles the following software and fonts in `vendor/`. Each keeps its own licence.
+mapsrkool bundles the following software and fonts in `vendor/`. Each keeps its own licence.
 
 | Component | Version | Licence | Licence text |
 |---|---|---|---|

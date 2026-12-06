@@ -330,7 +330,7 @@
     const tris = parts.reduce((a, p) => a + p.mesh.idx.length / 3, 0);
     const buf = new ArrayBuffer(84 + tris * 50);
     const dv = new DataView(buf);
-    const head = ('LaserMaps ' + (name || 'model')).slice(0, 79);
+    const head = ('mapsrkool ' + (name || 'model')).slice(0, 79);
     for (let i = 0; i < head.length; i++) dv.setUint8(i, head.charCodeAt(i) & 127);
     dv.setUint32(80, tris, true);
     let o = 84;
@@ -357,7 +357,7 @@
     const f = (v) => (Math.round(v * 1000) / 1000).toString();
     const out = [];
     out.push('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">');
-    out.push(`<metadata name="Title">${esc(title)}</metadata><metadata name="Application">LaserMaps</metadata>`);
+    out.push(`<metadata name="Title">${esc(title)}</metadata><metadata name="Application">mapsrkool</metadata>`);
     out.push('<resources><basematerials id="1">');
     for (const p of parts) out.push(`<base name="${esc(p.name)}" displaycolor="${p.color.toUpperCase()}FF"/>`);
     out.push('</basematerials>');
@@ -398,7 +398,7 @@ h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:28px 0 8px}table{borde
 th{width:34%;color:#555;font-weight:600}.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;vertical-align:-1px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}code{background:#f0eee9;padding:1px 5px;border-radius:4px}
 .note{background:#eef2f8;padding:10px 14px;border-radius:6px}</style></head><body>
 <h1>3D print: ${esc(meta.place)}</h1>
-<p>${esc(meta.areaText || '')}. Made with LaserMaps on ${esc(meta.date)}.</p>
+<p>${esc(meta.areaText || '')}. Made with mapsrkool on ${esc(meta.date)}.</p>
 <h2>At a glance</h2>
 <table>
 <tr><th>Size</th><td>${f1(s.W)} × ${f1(s.H)} mm, ${f1(res.maxZ)} mm tall</td></tr>
@@ -429,7 +429,7 @@ ${swaps.map(({ p, z }) => `<tr><th>${f1(z - (P.heights[p.key] || 0))} mm</th><td
 </table><p>Features of different colours begin at the same height, so with one extruder pick the colour that matters most at each change (e.g. white roads, then grey buildings).</p>` : ''}
 <h2>Tips</h2>
 <ul>
-<li>Lines narrower than about 2 nozzle widths (0.8 mm for a 0.4 mm nozzle) may not print. Raise <i>Road width</i> in LaserMaps if streets disappear in the slicer preview.</li>
+<li>Lines narrower than about 2 nozzle widths (0.8 mm for a 0.4 mm nozzle) may not print. Raise <i>Road width</i> in mapsrkool if streets disappear in the slicer preview.</li>
 <li>A textured PEI plate gives the base a nice finish; a smooth plate gives a glossy one.</li>
 </ul>
 <p style="color:#777;font-size:13px">Map data © OpenStreetMap contributors (openstreetmap.org/copyright). Elevation: AWS Terrain Tiles (Mapzen; SRTM, GEBCO, NOAA and others).</p>

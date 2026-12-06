@@ -1,10 +1,10 @@
-# LaserMaps
+# mapsrkool
 
 **Turn any place in the world into a layered, laser-cut wooden street map with ready-to-cut files for an Epilog Fusion Pro, or into a multi-colour 3D-printed city model.**
 
-Frame a location on the map, choose a size, shape and number of layers, and LaserMaps produces one true-size cut file per board, plus a step-by-step instruction sheet for the Epilog Software Suite.
+Frame a location on the map, choose a size, shape and number of layers, and mapsrkool produces one true-size cut file per board, plus a step-by-step instruction sheet for the Epilog Software Suite.
 
-![LaserMaps app showing a street-lattice preview of San Francisco](docs/app-preview.png)
+![mapsrkool app showing a street-lattice preview of San Francisco](docs/app-preview.png)
 
 <p>
   <img src="docs/example-circle.png" width="49%" alt="Round street-lattice map with a curved title">
@@ -101,4 +101,4 @@ Please credit "© OpenStreetMap contributors" on anything you sell or share. The
 
 ## License
 
-LaserMaps is released under the [MIT License](LICENSE). The bundled libraries and fonts keep their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+mapsrkool is released under the [MIT License](LICENSE). The bundled libraries and fonts keep their own licences; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

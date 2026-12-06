@@ -296,7 +296,7 @@
       holder.scale.setScalar(0.001); // mm → m
       holder.add(stack);
       wrap.add(holder);
-      wrap.name = 'LaserMap';
+      wrap.name = 'mapsrkool';
       new THREE.GLTFExporter().parse(wrap, (glb) => { disposeGroup(wrap); resolve(glb); }, (err) => reject(err), { binary: true });
     });
   }

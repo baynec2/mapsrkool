@@ -1,6 +1,6 @@
 /*
  * osm.js — fetch OpenStreetMap data from the Overpass API and turn it into
- * projected features (mm, y-up) grouped by LaserMaps category.
+ * projected features (mm, y-up) grouped by mapsrkool category.
  */
 (function (root) {
   'use strict';
