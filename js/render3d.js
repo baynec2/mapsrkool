@@ -10,6 +10,8 @@
   'use strict';
   const G = root.LMGeom;
   const T = () => root.THREE;
+  // light levels, calibrated so a face lit from above renders at its swatch colour
+  const HEMI = 0.58, SUN = 0.9;
 
   // ---------- materials ----------
   const texCache = new Map();
@@ -53,7 +55,7 @@
     const m = root.LMExport.MATERIALS[matKey] || root.LMExport.MATERIALS.birch;
     const face = new THREE.MeshStandardMaterial({
       color: m.wood ? '#ffffff' : m.color, map: m.wood ? woodTexture(m.color) : null,
-      roughness: m.wood ? 0.72 : 0.85, metalness: 0,
+      roughness: m.wood ? 0.75 : 0.97, metalness: 0,
     });
     // laser-cut edges come out charred on wood; painted sides stay painted
     const side = new THREE.MeshStandardMaterial({ color: m.wood ? shade(m.color, 0.42) : m.color, roughness: 0.9, metalness: 0 });
@@ -119,14 +121,20 @@
   }
 
   // ---------- viewer ----------
+  /** Treat hex colours as sRGB (r147 defaults to "legacy" linear, which washes colours out). */
+  function colorSetup() {
+    const THREE = T();
+    if (THREE && THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+  }
+
   function create(container) {
     const THREE = T();
     if (!THREE) throw new Error('3D library failed to load.');
+    colorSetup();
     const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMapping = THREE.NoToneMapping; // keep material colours true to the swatches
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -139,8 +147,9 @@
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI / 2 - 0.04;
 
-    scene.add(new THREE.HemisphereLight('#fff6e8', '#2a2018', 0.55));
-    const sun = new THREE.DirectionalLight('#fff3e0', 1.15);
+    // neutral white light so painted colours stay true (warm light turned black into brown)
+    scene.add(new THREE.HemisphereLight('#ffffff', '#808080', HEMI));
+    const sun = new THREE.DirectionalLight('#ffffff', SUN);
     sun.castShadow = true;
     sun.shadow.mapSize.set(4096, 4096);
     sun.shadow.bias = -0.0004;
@@ -245,6 +254,7 @@
   /** Binary glTF (.glb) of the stack, at real size (metres), y up. */
   function exportGLB(result, s) {
     const THREE = T();
+    colorSetup();
     return new Promise((resolve, reject) => {
       if (!THREE || !THREE.GLTFExporter) return reject(new Error('GLTF exporter not available'));
       const wrap = new THREE.Group();
