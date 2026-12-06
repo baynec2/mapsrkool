@@ -1,0 +1,338 @@
+/*
+ * build.js — turn categorized map features into a stack of laser-cut layers.
+ *
+ * Layer model (layers numbered 1 = bottom … N = top):
+ *   Every category is given a "depth" d (1…N-1). Its shapes are cut out of
+ *   every layer ABOVE d, so you look down through the stack and see layer d.
+ *     board[1] = the full shape (solid backer)
+ *     board[k] = shape − (all features with depth < k)
+ *   Because the holes only grow as k increases, each layer's pieces always sit
+ *   fully on top of the layer below.
+ *   Categories set to "engrave" are raster-engraved onto whichever layer's
+ *   surface is visible where they are; "outline" scores just their edge.
+ *
+ * Lattice style (s.style === 'lattice') flips this: the STREETS are the wood.
+ *   board[1] = solid backer (when N ≥ 2)
+ *   board[k] = border rim ∪ (all features raised to layer ≥ k)
+ *   Major roads can be raised higher than local streets for a hierarchy.
+ */
+(function (root) {
+  'use strict';
+  const G = root.LMGeom;
+
+  const DEFAULT_CATS = {
+    water: { on: true }, parks: { on: true }, roads_major: { on: true }, roads_minor: { on: true },
+    roads_service: { on: true }, paths: { on: false }, rail: { on: true }, buildings: { on: false },
+  };
+
+  /** Sensible default treatment for each category given the number of layers and style. */
+  function defaultModes(n, style) {
+    if (style === 'lattice') {
+      const top = n;
+      const lo = n >= 2 ? 2 : 1;
+      return {
+        water: 'outline', parks: 'outline', buildings: 'engrave',
+        roads_major: top, roads_minor: Math.max(lo, n - 1), roads_service: Math.max(lo, n - 1),
+        paths: lo, rail: Math.max(lo, n - 1),
+      };
+    }
+    if (n <= 1) return { water: 'engrave', parks: 'engrave', roads_major: 'engrave', roads_minor: 'engrave', roads_service: 'engrave', paths: 'engrave', rail: 'engrave', buildings: 'engrave' };
+    if (n === 2) return { water: 1, parks: 'engrave', roads_major: 1, roads_minor: 1, roads_service: 1, paths: 1, rail: 1, buildings: 'engrave' };
+    if (n === 3) return { water: 1, parks: 2, roads_major: 2, roads_minor: 2, roads_service: 2, paths: 2, rail: 2, buildings: 'engrave' };
+    if (n === 4) return { water: 1, parks: 3, roads_major: 2, roads_minor: 2, roads_service: 2, paths: 3, rail: 2, buildings: 'engrave' };
+    // 5+
+    return { water: 1, parks: n - 1, roads_major: 2, roads_minor: 3, roads_service: 3, paths: n - 1, rail: 2, buildings: 'engrave' };
+  }
+
+  function makeFrame(s) {
+    const { W, H } = s;
+    if (s.shape === 'circle') return G.circle(W / 2, H / 2, Math.min(W, H) / 2);
+    if (s.shape === 'hex') return G.hexagon(W / 2, H / 2, W, H);
+    return G.rect(0, 0, W, H);
+  }
+
+  /** Geometry (Clipper paths, clipped to frame) for every category. */
+  function categoryGeometry(data, s, frame, onStatus) {
+    const { W, H } = s;
+    const margin = 6;
+    const box = [-margin, -margin, W + margin, H + margin];
+    const tol = 0.04; // mm simplification tolerance
+    const out = {};
+    const cats = Object.keys(s.cats).filter((k) => s.cats[k].on && s.cats[k].mode !== 'off');
+
+    for (const cat of cats) {
+      onStatus && onStatus(`Shaping ${cat.replace('_', ' ')}…`);
+      let polys = [];
+      // line features -> stroked polygons, grouped by width
+      const byWidth = new Map();
+      for (const f of (data.lines[cat] || [])) {
+        let w = f.width * s.widthScale;
+        if (s.style === 'lattice') w = Math.max(s.minStrip || 1.2, w); // wood strips must be strong enough
+        w = Math.round(w * 100) / 100;
+        for (const piece of G.clipPolyline(f.pts, box)) {
+          const simp = G.simplify(piece, tol);
+          if (!byWidth.has(w)) byWidth.set(w, []);
+          byWidth.get(w).push(G.toC(simp));
+        }
+      }
+      for (const [w, lines] of byWidth) polys = polys.concat(G.strokeLines(lines, w));
+      // area features (each feature = rings, even-odd for multipolygon holes)
+      const areaPolys = [];
+      for (const rings of (data.areas[cat] || [])) {
+        const cr = rings.map((r) => G.toC(G.simplify(r, tol))).filter((r) => r.length >= 3);
+        if (!cr.length) continue;
+        if (cr.length === 1) areaPolys.push(cr[0]);
+        else areaPolys.push(...G.unionEvenOdd(cr));
+      }
+      polys = polys.concat(areaPolys);
+      if (cat === 'water' && data.coast && data.coast.length) {
+        const { sea } = G.seaFromCoastline(data.coast, W, H);
+        polys = polys.concat(sea);
+      }
+      let geom = G.intersect(G.union(polys), frame);
+      geom = G.dropSmall(G.clean(geom, 0.01), 0.05);
+      out[cat] = geom;
+    }
+    return out;
+  }
+
+  /** The area the map fills: the shape minus its border (wider where the title goes). */
+  function innerFrame(s, frame) {
+    const bd = root.LMText ? root.LMText.bands(s) : { top: s.border, bottom: s.border, uniform: s.border };
+    if (s.shape === 'rect') {
+      const b = Math.max(0, s.border || 0);
+      if (b <= 0 && bd.top <= 0 && bd.bottom <= 0) return frame;
+      return G.rect(b, bd.bottom, s.W - b, s.H - bd.top);
+    }
+    if (s.shape === 'hex') { // widen only the flat edge that carries the text
+      const b = Math.max(0, s.border || 0);
+      const base = b > 0 ? G.offset(frame, -b, 'miter') : frame;
+      if (bd.top <= b && bd.bottom <= b) return base;
+      return G.intersect(base, G.rect(0, bd.bottom, s.W, s.H - bd.top));
+    }
+    return bd.uniform > 0 ? G.offset(frame, -bd.uniform, 'miter') : frame;
+  }
+
+  function pinHoles(s) {
+    if (!s.pins || !s.pins.on || s.shape !== 'rect') return [];
+    const r = s.pins.d / 2, c = s.border / 2;
+    if (s.border < s.pins.d + 2) return [];
+    return [[c, c], [s.W - c, c], [s.W - c, s.H - c], [c, s.H - c]]
+      .map(([x, y]) => G.circle(x, y, r, 48)[0]);
+  }
+
+  /**
+   * Build the layer stack.
+   * Returns { frame, layers: [{n, board, cut, score, engrave, pieces}], warnings }
+   */
+  function buildLayers(data, s, onStatus) {
+    const N = Math.max(1, s.layers | 0);
+    const frame = makeFrame(s);
+    const inner = innerFrame(s, frame);
+    const hasRim = inner !== frame;
+    const geom = categoryGeometry(data, s, frame, onStatus);
+    const warnings = [];
+    const pins = pinHoles(s);
+    const minArea = Math.max(3, (s.minDetail * 3) ** 2); // mm² — smaller pieces would just fall through the honeycomb
+
+    const depthOf = (cat) => {
+      const m = s.cats[cat] && s.cats[cat].mode;
+      if (typeof m === 'string' && m.startsWith('depth:')) return Math.min(+m.slice(6), N - 1);
+      return typeof m === 'number' ? Math.min(m, N - 1) : null;
+    };
+    const isDepthMode = (cat) => typeof (s.cats[cat] && s.cats[cat].mode) === 'string' && s.cats[cat].mode.startsWith('depth:');
+
+    // water depth bands: deeper water is cut down to lower layers
+    const extraCuts = [];
+    let depthInfo = null;
+    if (isDepthMode('water') && geom.water && N > 1) {
+      const T = depthOf('water');
+      depthInfo = { T, thresholds: [], max: 0 };
+      if (!data.depthGrid) {
+        warnings.push('Water-depth data is not loaded yet — press the build button to download it.');
+      } else {
+        onStatus && onStatus('Contouring water depth…');
+        const g0 = data.depthGrid;
+        const grid = root.LMBathy.blur(g0, Math.round(1.2 / Math.min(g0.cx, g0.cy)), 3);
+        const stats = root.LMBathy.depthStats(grid);
+        const d = s.depth || {};
+        const th = d.method === 'custom'
+          ? root.LMBathy.parseThresholds(d.custom).slice(0, T - 1)
+          : root.LMBathy.autoThresholds(stats, T, d.method === 'even' ? 'even' : 'balanced');
+        depthInfo.max = stats.max;
+        depthInfo.thresholds = th;
+        th.forEach((t, i) => {
+          const reg = G.intersect(root.LMBathy.regionBelow(grid, -t), geom.water);
+          if (reg.length) extraCuts.push({ depth: T - 1 - i, geom: reg });
+        });
+        if (stats.count < 20 || stats.max < 1) warnings.push('No sea-floor depth data for this area (depth data covers seas and oceans; most lakes and rivers have none). Water is cut as one level.');
+        else if (th.length < T - 1) warnings.push(`Only ${th.length + 1} distinct depth band${th.length ? 's' : ''} could be made here (max depth ≈ ${stats.max.toFixed(0)} m).`);
+      }
+    }
+
+    // placed icons
+    const lattice = s.style === 'lattice';
+    const icons = iconGeometry(s, frame, N);
+
+    // boards
+    onStatus && onStatus('Cutting layers…');
+    const boards = lattice ? latticeBoards(geom, icons, s, N, frame, inner, minArea, warnings) : [null, frame];
+    for (let k = 2; k <= N && !lattice; k++) {
+      let holes = [];
+      for (const cat of Object.keys(geom)) {
+        const d = depthOf(cat);
+        if (d !== null && d < k) holes = holes.concat(geom[cat]);
+      }
+      for (const ic of icons.cut) if (ic.depth < k) holes = holes.concat(ic.geom);
+      for (const ec of extraCuts) if (ec.depth < k) holes = holes.concat(ec.geom);
+      holes = G.intersect(G.union(holes), inner);
+      let board = G.difference(frame, holes);
+      board = G.opening(board, s.minDetail / 2);
+      if (hasRim) board = G.union(board, G.difference(frame, inner)); // keep the rim crisp
+      if (icons.raised.length) board = G.union(board, icons.raised); // raised icons stay solid all the way up
+      if (k === N && icons.halo.length) board = G.difference(board, icons.halo); // gap around raised icons on top
+      board = G.intersect(board, boards[k - 1]);
+      board = G.dropSmall(G.clean(board, 0.01), minArea);
+      boards.push(board);
+    }
+    boards.push([]); // board[N+1] = nothing
+
+    // title text on the border
+    const text = root.LMText ? root.LMText.geometry(s) : { paths: [], warnings: [] };
+    warnings.push(...text.warnings);
+    const textCut = text.paths.length && s.label.mode === 'cut' && N >= 2;
+    if (textCut) for (let k = 2; k <= N; k++) boards[k] = G.difference(boards[k], text.paths);
+
+    const layers = [];
+    for (let k = 1; k <= N; k++) {
+      onStatus && onStatus(`Preparing layer ${k} of ${N}…`);
+      const visible = G.difference(boards[k], boards[k + 1]);
+      // engraving
+      let eng = [];
+      for (const cat of Object.keys(geom)) {
+        const c = s.cats[cat];
+        const d = depthOf(cat);
+        if (c.mode === 'engrave' || (!lattice && c.shade && (d === k || (isDepthMode(cat) && k <= d)))) eng = eng.concat(G.intersect(geom[cat], visible));
+      }
+      if (icons.engrave.length) eng = eng.concat(G.intersect(icons.engrave, visible));
+      if (text.paths.length && !textCut) eng = eng.concat(G.intersect(text.paths, visible));
+      eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
+      // alignment guides: outline of the next layer's holes, scored lightly
+      let score = [];
+      if (s.guides && k < N) {
+        const nextHoles = G.difference(boards[k], boards[k + 1]);
+        const lines = nextHoles.map((p) => p.concat([p[0]]));
+        const safe = G.offset(boards[k], -0.25, 'miter');
+        score = G.clipOpen(lines, safe).filter((l) => l.length >= 2);
+      }
+      // "outline" features: score their edges where they're visible
+      const outlined = Object.keys(geom).filter((cat) => s.cats[cat].mode === 'outline' || (lattice && isDepthMode(cat)));
+      let outline = [];
+      // in lattice style outlined features live on the backer; never score across the rim
+      if (outlined.length && (!lattice || k === 1)) {
+        const safeV = G.offset(G.intersect(visible, inner), -0.2, 'miter');
+        for (const cat of outlined) {
+          const lines = G.dropSmall(geom[cat], 80).map((p) => p.concat([p[0]])); // skip tiny patches — they just add clutter
+          outline = outline.concat(G.clipOpen(lines, safeV).filter((l) => l.length >= 2));
+        }
+        score = score.concat(outline);
+      }
+      const cut = boards[k].concat(pins);
+      layers.push({ n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]) });
+    }
+    const empty = lattice ? [] : layers.filter((l) => l.n > 1 && l.board.length <= 1 && s.border <= 0);
+    if (!lattice && N > 1 && !Object.keys(geom).some((c) => depthOf(c) !== null) && !(s.icons || []).some((i) => i.mode !== 'engrave')) {
+      warnings.push('No feature is set to cut through any layer, so the upper layers are plain blanks. Assign at least one feature to a layer depth.');
+    }
+    if (empty.length) warnings.push('Some layers ended up with almost nothing cut out.');
+    return { frame, inner, layers, warnings, geom, depthInfo };
+  }
+
+  /**
+   * Icons placed by the user: s.icons = [{type, size, mode, x, y}] (x,y in mm).
+   * mode 'raised'  -> solid on every layer, separated from its surroundings on
+   *                   the top layer by a small gap so it stands out
+   * mode number d  -> cut out down to layer d (like a map feature)
+   * mode 'engrave' -> raster-engraved on the visible surface
+   */
+  function iconGeometry(s, frame, N) {
+    const out = { raised: [], halo: [], cut: [], engrave: [], solid: [] };
+    const gap = Math.max(0.8, s.minDetail * 1.5);
+    for (const ic of s.icons || []) {
+      if (!root.LMIcons || !(ic.size > 0)) continue;
+      const rings = root.LMIcons.iconRings(ic.type, ic.size, ic.x, ic.y).map(G.toC);
+      const geom = G.intersect(G.unionEvenOdd(rings), frame);
+      if (!geom.length) continue;
+      let mode = ic.mode;
+      if (s.style === 'lattice') {
+        // lattice: icons are solid wood pieces joined into the street network
+        if (mode === 'engrave') out.engrave = out.engrave.concat(geom);
+        else out.solid.push({ level: mode === 'raised' ? N : Math.max(N >= 2 ? 2 : 1, Math.min(+mode, N)), geom });
+        continue;
+      }
+      if (N === 1 && mode !== 'engrave') mode = 'engrave';
+      if (mode === 'raised') {
+        const filled = G.union(geom.filter((p) => G.CL.Clipper.Area(p) > 0));
+        out.raised = out.raised.concat(geom);
+        out.halo = out.halo.concat(G.difference(G.offset(filled, gap, 'round'), geom));
+      } else if (typeof mode === 'number') {
+        out.cut.push({ depth: Math.min(mode, N - 1), geom });
+      } else {
+        out.engrave = out.engrave.concat(geom);
+      }
+    }
+    if (out.raised.length) out.raised = G.union(out.raised);
+    if (out.halo.length) out.halo = G.difference(G.intersect(G.union(out.halo), frame), out.raised);
+    return out;
+  }
+
+  /** Boards for the lattice style (index 1…N, plus an empty N+1). */
+  function latticeBoards(geom, icons, s, N, frame, inner, minArea, warnings) {
+    const lo = N >= 2 ? 2 : 1;
+    const levelOf = (cat) => {
+      const m = s.cats[cat] && s.cats[cat].mode;
+      return typeof m === 'number' ? Math.max(lo, Math.min(m, N)) : null;
+    };
+    const rim = inner !== frame ? G.difference(frame, inner) : [];
+    const boards = [null];
+    if (!Object.keys(geom).some((c) => levelOf(c) !== null) && !icons.solid.length) {
+      warnings.push('No streets are set to be raised, so there is no lattice. Give the road rows a layer.');
+    }
+    for (let k = 1; k <= N; k++) {
+      if (k === 1 && N >= 2) { boards.push(frame); continue; } // solid backer
+      let mat = [];
+      for (const cat of Object.keys(geom)) { const L = levelOf(cat); if (L !== null && L >= k) mat = mat.concat(geom[cat]); }
+      for (const ic of icons.solid) if (ic.level >= k) mat = mat.concat(ic.geom);
+      mat = G.intersect(G.union(mat), inner);
+      mat = G.opening(mat, Math.min(s.minDetail / 2, (s.minStrip || 1.2) * 0.35));
+      let board = rim.length ? G.union(mat, rim) : mat;
+      if (k > 1) board = G.intersect(board, boards[k - 1]);
+      board = keepConnected(G.clean(board, 0.01), s.looseMin == null ? 60 : s.looseMin);
+      board = G.dropSmall(board, minArea);
+      boards.push(board);
+    }
+    boards.push([]);
+    boards.pop(); // caller adds the empty N+1 board
+    return boards;
+  }
+
+  /**
+   * Remove loose bits: keep the largest connected piece plus any other piece
+   * whose area is at least `minArea` mm² (holes travel with their piece).
+   */
+  function keepConnected(paths, minArea) {
+    const comps = G.components(paths);
+    if (comps.length <= 1) return paths;
+    let main = comps[0];
+    for (const c of comps) if (c.area > main.area) main = c;
+    const out = [];
+    for (const c of comps) if (c === main || c.area >= minArea) out.push(c.outer, ...c.holes);
+    return out;
+  }
+
+  function countPieces(board) {
+    return board.filter((p) => G.CL.Clipper.Area(p) > 0).length;
+  }
+
+  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaserMaps — layered wooden street maps for laser cutting</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23d9b07a%22/%3E%3Cpath d=%22M0 5h16M0 11h16M5 0v16M11 0v16%22 stroke=%22%232b2118%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>LaserMaps <small>layered street maps for the laser</small></div>
+  <div class="steps-hint">1&nbsp;Frame a place → 2&nbsp;Choose size → 3&nbsp;Set layers → 4&nbsp;Download files</div>
+</header>
+
+<div class="app">
+  <aside class="panel">
+    <!-- 1. LOCATION -->
+    <section>
+      <h2><span class="num">1</span>Find a place</h2>
+      <form id="searchForm" class="row">
+        <input id="search" type="search" placeholder="City, address, or lat, lon" autocomplete="off">
+        <button type="submit">Go</button>
+      </form>
+      <div id="searchResults" class="results"></div>
+      <p class="hint">Pan and zoom the map. <b>Everything inside the frame</b> becomes your map.</p>
+      <div class="readout" id="areaReadout">—</div>
+    </section>
+
+    <!-- 2. SIZE -->
+    <section>
+      <h2><span class="num">2</span>Size &amp; shape</h2>
+      <label class="field">Preset
+        <select id="preset">
+          <option value="203.2x203.2">8 × 8 in</option>
+          <option value="203.2x254">8 × 10 in</option>
+          <option value="279.4x355.6">11 × 14 in</option>
+          <option value="304.8x304.8" selected>12 × 12 in</option>
+          <option value="304.8x457.2">12 × 18 in</option>
+          <option value="406.4x508">16 × 20 in</option>
+          <option value="200x200">200 × 200 mm</option>
+          <option value="300x300">300 × 300 mm</option>
+          <option value="300x400">300 × 400 mm</option>
+          <option value="custom">Custom…</option>
+        </select>
+      </label>
+      <div class="row3">
+        <label class="field">Width<input id="w" type="number" step="0.1" min="20"></label>
+        <label class="field">Height<input id="h" type="number" step="0.1" min="20"></label>
+        <label class="field">Units<select id="units"><option value="in">in</option><option value="mm">mm</option></select></label>
+      </div>
+      <button type="button" id="rotate" class="link">⟲ swap width/height</button>
+      <div class="seg" id="shape" role="radiogroup" aria-label="Shape">
+        <button type="button" data-v="rect" class="on">▭ Rectangle</button>
+        <button type="button" data-v="circle">◯ Circle</button>
+        <button type="button" data-v="hex">⬡ Hexagon</button>
+      </div>
+      <div class="row2">
+        <label class="field">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>
+        <label class="field">Laser bed
+          <select id="bed">
+            <option value="610x305">Fusion Pro 24 (24×12 in)</option>
+            <option value="813x508" selected>Fusion Pro 32 (32×20 in)</option>
+            <option value="914x610">Fusion Pro 36 (36×24 in)</option>
+            <option value="1219x914">Fusion Pro 48 (48×36 in)</option>
+          </select>
+        </label>
+      </div>
+      <div id="sizeWarn" class="warn" hidden></div>
+    </section>
+
+    <!-- 3. LAYERS -->
+    <section>
+      <h2><span class="num">3</span>Style &amp; layers</h2>
+      <div class="seg style-seg" id="style" role="radiogroup" aria-label="Style">
+        <button type="button" data-v="lattice" class="on"><b>Street lattice</b><small>streets are the wood</small></button>
+        <button type="button" data-v="blocks"><b>Layered blocks</b><small>streets cut away</small></button>
+      </div>
+      <div class="row2">
+        <label class="field">Number of layers
+          <div class="stepper"><button type="button" id="lMinus">−</button><output id="lCount">3</output><button type="button" id="lPlus">+</button></div>
+        </label>
+        <label class="field">Board thickness (mm)<input id="thick" type="number" min="0.5" max="20" step="0.1" value="3"></label>
+      </div>
+      <label class="field">Bottom layer finish
+        <select id="finish">
+          <option value="black">Painted black</option>
+          <option value="navy">Painted navy</option>
+          <option value="blue">Painted blue</option>
+          <option value="white">Painted white</option>
+          <option value="walnut">Dark walnut stain</option>
+          <option value="natural">Natural wood</option>
+        </select>
+      </label>
+      <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>
+      <p class="hint" id="layerHint"></p>
+      <table class="feat" id="featTable"><thead><tr><th></th><th>Feature</th><th>Treatment</th><th title="Also raster-engrave the recessed area so it looks darker">Tint</th></tr></thead><tbody></tbody></table>
+      <div id="depthOpts" class="depth-opts" hidden>
+        <div class="row2">
+          <label class="field">Where to split the depth bands
+            <select id="depthMethod">
+              <option value="balanced">Auto: equal areas</option>
+              <option value="even">Auto: equal depth steps</option>
+              <option value="custom">Custom depths…</option>
+            </select>
+          </label>
+          <label class="field">&nbsp;<input id="depthCustom" type="text" hidden></label>
+        </div>
+        <p class="hint" id="depthInfo"></p>
+        <p class="hint small">Sea-floor depth comes from public survey data (GEBCO/ETOPO, plus NOAA along many coasts). It works best for seas, bays and harbours; most lakes and rivers have no depth data.</p>
+      </div>
+      <details class="adv">
+        <summary>Fine-tuning</summary>
+        <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
+        <label class="field">Smallest detail (mm) <output id="mdOut">0.6</output><input id="minDetail" type="range" min="0" max="2" step="0.1" value="0.6">
+          <small>Slivers of wood thinner than this are removed so they don't burn or break.</small></label>
+        <label class="field lat-only">Thinnest wood strip (mm) <output id="msOut">1.2</output><input id="minStrip" type="range" min="0.6" max="3" step="0.1" value="1.2">
+          <small>Streets narrower than this are widened so the lattice doesn't snap. ~1.2 mm suits 3 mm plywood.</small></label>
+        <label class="field lat-only">Remove loose bits smaller than (mm²)<input id="looseMin" type="number" min="0" step="10" value="60">
+          <small>Street pieces that don't connect to the main lattice are dropped unless they're at least this big.</small></label>
+        <label class="check"><input type="checkbox" id="guides" checked> Score alignment guides for gluing (blue lines)</label>
+        <label class="check"><input type="checkbox" id="pins"> Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)</label>
+      </details>
+    </section>
+
+    <!-- TITLE -->
+    <section>
+      <h2><span class="num">Aa</span>Title on the border <small class="opt">optional</small></h2>
+      <label class="check"><input type="checkbox" id="labelOn"> Add the place name and coordinates on the border</label>
+      <div id="labelFields">
+        <label class="field">Title<input id="labelTitle" type="text" maxlength="60"></label>
+        <label class="check"><input type="checkbox" id="labelShowSub"> Second line</label>
+        <input id="labelSub" type="text" maxlength="80" aria-label="second line text">
+        <div class="row2">
+          <label class="field">Position
+            <select id="labelPos">
+              <option value="bottom">Bottom edge</option>
+              <option value="top">Top edge</option>
+              <option value="split">Title top, 2nd line bottom</option>
+            </select>
+          </label>
+          <label class="field">Font
+            <select id="labelFont">
+              <option value="oswald">Oswald (condensed)</option>
+              <option value="montserrat">Montserrat (geometric)</option>
+              <option value="playfair">Playfair (serif)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row2">
+          <label class="field">Letter height (mm)<input id="labelSize" type="number" min="2" max="40" step="0.5"></label>
+          <label class="field">Made by
+            <select id="labelMode">
+              <option value="engrave">Engraving</option>
+              <option value="cut">Cutting out (bottom layer shows through)</option>
+            </select>
+          </label>
+        </div>
+        <label class="check"><input type="checkbox" id="labelUpper"> ALL CAPS</label>
+        <p class="hint small">The border widens on that edge to fit the text; the map frame shows exactly where it goes.</p>
+      </div>
+    </section>
+
+    <!-- ICONS -->
+    <section>
+      <h2><span class="num">★</span>Icons <small class="opt">optional</small></h2>
+      <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b>, then click the spot on the map. Drag icons to move them.</p>
+      <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
+      <div id="iconList" class="icon-list"></div>
+    </section>
+
+    <!-- 4. GENERATE -->
+    <section class="go">
+      <h2><span class="num">4</span>Make the files</h2>
+      <button type="button" id="genBtn" class="primary">Build preview</button>
+      <div id="status" class="status" aria-live="polite"></div>
+      <div id="stats" class="stats" hidden></div>
+      <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
+      <p class="hint small">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
+    </section>
+    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
+  </aside>
+
+  <main class="stage">
+    <div class="tabs">
+      <button type="button" class="tab on" data-tab="map">Map</button>
+      <button type="button" class="tab" data-tab="preview" id="previewTab" disabled>Preview</button>
+    </div>
+    <div id="mapWrap" class="view on">
+      <div id="map"></div>
+      <svg id="frameMask" class="frame-mask"></svg>
+      <div id="frameLabel" class="frame-label"></div>
+    </div>
+    <div id="previewWrap" class="view">
+      <div class="layer-chips" id="layerChips"></div>
+      <div class="preview-box"><div id="previewSvg"></div></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </main>
+</div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/clipper.js"></script>
+<script src="vendor/jszip.min.js"></script>
+<script src="js/geom.js"></script>
+<script src="js/osm.js"></script>
+<script src="vendor/opentype.min.js"></script>
+<script src="vendor/fonts/fonts.js"></script>
+<script src="js/text.js"></script>
+<script src="js/icons.js"></script>
+<script src="js/bathy.js"></script>
+<script src="js/build.js"></script>
+<script src="js/export.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
