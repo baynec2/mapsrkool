@@ -83,14 +83,16 @@
         </label>
         <label class="field">Board thickness (mm)<input id="thick" type="number" min="0.5" max="20" step="0.1" value="3"></label>
       </div>
-      <label class="field">Bottom layer finish
-        <select id="finish">
-          <option value="black">Painted black</option>
-          <option value="navy">Painted navy</option>
-          <option value="blue">Painted blue</option>
-          <option value="white">Painted white</option>
-          <option value="walnut">Dark walnut stain</option>
-          <option value="natural">Natural wood</option>
+      <label class="field">Colour scheme
+        <select id="scheme">
+          <option value="birch-black">Birch on black</option>
+          <option value="birch-walnut">Birch on walnut</option>
+          <option value="walnut-birch">Walnut on birch</option>
+          <option value="walnut-white">Walnut on white</option>
+          <option value="birch-navy">Birch on navy</option>
+          <option value="maple-navy">Maple on navy</option>
+          <option value="depth">Depth shading (dark → light)</option>
+          <option value="custom">Custom (set per layer below)</option>
         </select>
       </label>
       <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>

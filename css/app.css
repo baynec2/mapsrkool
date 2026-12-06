@@ -71,9 +71,9 @@ button.dl { margin-top: 10px; background: var(--ink); border-color: var(--ink); 
 .stepper button { border: none; border-radius: 0; width: 38px; padding: 6px 0; font-size: 18px; line-height: 1; }
 .stepper output { flex: 1; text-align: center; font-size: 16px; font-weight: 700; color: var(--ink); }
 
-.stack-diagram { display: flex; flex-direction: column-reverse; gap: 2px; margin: 12px 0 4px; }
-.stack-diagram div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 14px; border-radius: 3px; font-size: 10.5px; line-height: 14px; padding-left: 8px; color: rgba(0,0,0,.65); }
-.stack-diagram div.dark { color: rgba(255,255,255,.85); }
+.stack-diagram { display: flex; flex-direction: column; gap: 3px; margin: 10px 0 4px; }
+.stack-diagram .bar { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; height: 14px; border-radius: 3px; font-size: 10.5px; line-height: 14px; padding-left: 8px; color: rgba(0,0,0,.65); }
+.stack-diagram .bar.dark { color: rgba(255,255,255,.85); }
 
 .feat { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
 .feat th { font-weight: 600; text-align: left; color: var(--muted); font-size: 11.5px; padding: 4px 3px; }
@@ -155,3 +155,9 @@ h2 .opt { font-weight: 400; color: var(--muted); font-size: 12px; }
 #labelSub { margin-top: 4px; }
 #labelSub:disabled { opacity: .45; }
 .num { font-size: 11px; }
+
+/* per-layer materials */
+.stack-row { display: grid; grid-template-columns: 1fr 124px; gap: 6px; align-items: center; }
+.stack-row .bar { height: 26px !important; line-height: 26px !important; border-radius: 4px; font-size: 11px; padding-left: 8px; color: rgba(0,0,0,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.stack-row .bar.dark { color: rgba(255,255,255,.88); }
+.stack-row select { padding: 4px 5px; font-size: 12px; }

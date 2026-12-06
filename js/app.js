@@ -10,7 +10,7 @@
   const st = {
     W: 304.8, H: 304.8, units: 'in', shape: 'rect', border: 6, bed: '813x508',
     layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
-    style: 'lattice', finish: 'black', minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
+    style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
     cats: {}, icons: [], depth: { method: 'balanced', custom: '' }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
   };
   const isDepth = (m) => typeof m === 'string' && m.startsWith('depth:');
@@ -30,6 +30,12 @@
   const migrateToLattice = saved.cats && !saved.style; // saved before styles existed → start on lattice defaults
   if (migrateToLattice) { st.widthScale = 1.4; if (st.layers < 2) st.layers = 2; }
   if (!Array.isArray(st.icons)) st.icons = [];
+  if (!Array.isArray(st.materials)) { // older saves had a single bottom-layer "finish"
+    const f = saved.finish;
+    const bottom = { natural: 'birch', walnut: 'walnut' }[f] || (LMExport.MATERIALS[f] ? f : 'black');
+    st.materials = [bottom, ...Array(Math.max(0, (st.layers || 3) - 1)).fill('birch')];
+    if ((st.layers || 3) === 1) st.materials = ['birch'];
+  }
   st.label = Object.assign({ on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true }, saved.label || {});
   if (migrateToLattice || !Object.keys(st.cats).length || CATS.some((c) => !st.cats[c.key])) resetModes();
   if (migrateToLattice) for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
@@ -241,14 +247,30 @@
   $('bed').addEventListener('change', () => { st.bed = $('bed').value; checkBed(); changed(); });
 
   // ---------------- layer controls ----------------
-  const woodColor = (k, N) => LMExport.layerColor(k, N, st.finish);
+  const woodColor = (k, N) => LMExport.layerColor(k, N, st.materials);
+  /** Keep one material per layer when the layer count changes. */
+  function ensureMaterials() {
+    const N = st.layers, m = Array.isArray(st.materials) && st.materials.length ? st.materials : LMExport.schemeMaterials('birch-black', N);
+    const top = m[m.length - 1] || 'birch';
+    if (N === 1) { st.materials = [top]; return; }
+    const out = [m.length > 1 || N === 1 ? m[0] : 'black', ...m.slice(1, N)];
+    while (out.length < N) out.push(top);
+    st.materials = out;
+  }
+  function currentScheme() {
+    for (const key of Object.keys(LMExport.SCHEMES)) {
+      if (LMExport.schemeMaterials(key, st.layers).join() === st.materials.join()) return key;
+    }
+    return 'custom';
+  }
   function renderLayerUI() {
     const N = st.layers;
     const lat = st.style === 'lattice';
     $('lCount').textContent = N;
     $('thick').value = st.thickness;
     document.querySelectorAll('#style button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.style));
-    $('finish').value = st.finish;
+    ensureMaterials();
+    $('scheme').value = currentScheme();
     $('layerHint').innerHTML = lat
       ? 'The <b>streets are the wood</b>: one connected cut-out sitting on a backer board (layer 1). Raise important roads to higher layers so they stand taller. Water and parks can be outlined or engraved on the backer.'
       : 'For each map feature, choose how deep it is cut. <b>Layer 1</b> is the bottom board. A feature set to “Layer 2” is cut out of every board above layer 2, so it appears recessed down to layer 2.';
@@ -260,14 +282,22 @@
     for (let k = 1; k <= N; k++) {
       const showing = CATS.filter((c) => st.cats[c.key].on && (lat ? Math.max(N >= 2 ? 2 : 1, Math.min(st.cats[c.key].mode, N)) : st.cats[c.key].mode) === k && typeof st.cats[c.key].mode === 'number').map((c) => c.label.split(' (')[0].toLowerCase());
       const wm = st.cats.water.on && st.cats.water.mode;
-      if (lat && k === 1 && N > 1) showing.push('backer board' + (st.finish !== 'natural' ? ` (${$('finish').selectedOptions[0].text.toLowerCase()})` : ''));
+      if (lat && k === 1 && N > 1) showing.push('backer board');
       if (!lat && isDepth(wm) && k <= +wm.slice(6)) showing.unshift(k === 1 ? 'deepest water' : k === +wm.slice(6) ? 'shallow water' : 'mid-depth water');
+      const row = document.createElement('div');
+      row.className = 'stack-row';
       const d = document.createElement('div');
+      d.className = 'bar' + (LMExport.isDark(woodColor(k, N)) ? ' dark' : '');
       d.style.background = woodColor(k, N);
-      const rgb = (d.style.background.match(/\d+/g) || [200, 200, 200]).map(Number);
-      if (rgb[0] * 0.3 + rgb[1] * 0.59 + rgb[2] * 0.11 < 120) d.className = 'dark';
       d.textContent = `Layer ${k}${k === 1 ? ' (bottom)' : ''}${k === N && N > 1 ? ' (top)' : ''}${showing.length ? (lat && k > 1 ? ' — ' : ' — shows ') + showing.join(', ') : ''}`;
-      sd.appendChild(d);
+      d.title = d.textContent;
+      const sel = document.createElement('select');
+      sel.setAttribute('aria-label', `material for layer ${k}`);
+      sel.innerHTML = Object.entries(LMExport.MATERIALS).map(([key, m]) => `<option value="${key}">${m.name}</option>`).join('');
+      sel.value = st.materials[k - 1];
+      sel.addEventListener('change', () => { st.materials[k - 1] = sel.value; renderLayerUI(); renderIcons(); repaintPreview(); });
+      row.append(d, sel);
+      sd.prepend(row); // top layer first
     }
     // feature table
     const tb = $('featTable').querySelector('tbody');
@@ -346,11 +376,23 @@
   $('pins').addEventListener('change', () => { st.pins = $('pins').checked; changed(); });
   $('minStrip').addEventListener('input', () => { st.minStrip = +$('minStrip').value; $('msOut').textContent = st.minStrip.toFixed(1); changed(); });
   $('looseMin').addEventListener('change', () => { st.looseMin = Math.max(0, +$('looseMin').value || 0); changed(); });
-  $('finish').addEventListener('change', () => { st.finish = $('finish').value; renderLayerUI(); renderIcons(); changed(); });
+  $('scheme').addEventListener('change', () => {
+    if ($('scheme').value === 'custom') return;
+    st.materials = LMExport.schemeMaterials($('scheme').value, st.layers);
+    renderLayerUI(); renderIcons(); repaintPreview();
+  });
+  /** Colours only change the preview + instructions, not the cut geometry: no rebuild needed. */
+  function repaintPreview() {
+    save();
+    if (result && built) { built.materials = st.materials.slice(0, st.layers); renderPreview(); }
+  }
   document.querySelectorAll('#style button').forEach((b) => b.addEventListener('click', () => {
     if (st.style === b.dataset.v) return;
+    const sch = currentScheme();
     st.style = b.dataset.v;
     st.widthScale = st.style === 'lattice' ? 1.4 : 1;
+    if (st.style === 'blocks' && sch !== 'custom') st.materials = LMExport.schemeMaterials('depth', st.layers);
+    if (st.style === 'lattice' && sch === 'depth') st.materials = LMExport.schemeMaterials('birch-black', st.layers);
     if (st.style === 'lattice' && st.layers < 2) st.layers = 2;
     resetModes();
     for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
@@ -489,7 +531,7 @@
     return {
       W: st.W, H: st.H, shape: st.shape, border: st.border, layers: st.layers, thickness: st.thickness,
       widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides,
-      style: st.style, finish: st.finish, minStrip: st.minStrip, looseMin: st.looseMin,
+      style: st.style, materials: st.materials.slice(0, st.layers), minStrip: st.minStrip, looseMin: st.looseMin,
       label: resolvedLabel(raw && raw.center),
       pins: { on: st.pins, d: 3 }, bed: { w: Math.max(bw, bh), h: Math.min(bw, bh) },
       cats: JSON.parse(JSON.stringify(st.cats)),

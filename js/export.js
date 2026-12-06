@@ -66,7 +66,7 @@
     const o = opts || {};
     const { W, H } = s;
     const N = result.layers.length;
-    const col = (k) => layerColor(k, N, s.finish);
+    const col = (k) => layerColor(k, N, s.materials);
     const show = o.only ? result.layers.filter((l) => l.n === o.only) : result.layers.filter((l) => !o.upTo || l.n <= o.upTo);
     const sh = Math.max(W, H) / 600;
     const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-sh * 3} ${-sh * 3} ${f3(W + sh * 8)} ${f3(H + sh * 8)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">`];
@@ -74,29 +74,60 @@
       `<filter id="lm-grain" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.012 0.32" numOctaves="2" seed="7" result="n"/>` +
       `<feColorMatrix in="n" type="matrix" values="0 0 0 0 0.30  0 0 0 0 0.17  0 0 0 0 0.05  0.9 0 0 0 -0.32" result="t"/>` +
       `<feComposite in="t" in2="SourceAlpha" operator="in" result="g"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="g"/></feMerge></filter></defs>`);
-    const painted = (k) => k === 1 && N > 1 && s.finish && s.finish !== 'natural';
+    const mat = (k) => MATERIALS[(s.materials || [])[k - 1]] || MATERIALS.birch;
     for (const l of show) {
       const d = svgPathData(l.board, H, true);
-      const grain = o.grain !== false && !painted(l.n) ? ' filter="url(#lm-grain)"' : '';
+      const grain = o.grain !== false && mat(l.n).wood ? ' filter="url(#lm-grain)"' : '';
       out.push(`<g${l.n > 1 && !o.only ? ' filter="url(#lm-sh)"' : ''}><path d="${d}" fill="${col(l.n)}" fill-rule="evenodd"${grain}/></g>`);
-      if (l.engrave.length) out.push(`<path d="${svgPathData(l.engrave, H, true)}" fill="rgba(45,22,6,0.55)" fill-rule="evenodd"/>`);
-      if (!o.only && l.outline && l.outline.length) out.push(`<path d="${svgPathData(l.outline, H, false)}" fill="none" stroke="${painted(l.n) && s.finish !== 'white' ? 'rgba(255,255,255,.45)' : 'rgba(45,22,6,.6)'}" stroke-width="${f3(sh * 0.7)}"/>`);
+      if (l.engrave.length) out.push(`<path d="${svgPathData(l.engrave, H, true)}" fill="${isDark(col(l.n)) ? 'rgba(0,0,0,0.4)' : 'rgba(45,22,6,0.55)'}" fill-rule="evenodd"/>`);
+      if (!o.only && l.outline && l.outline.length) out.push(`<path d="${svgPathData(l.outline, H, false)}" fill="none" stroke="${isDark(col(l.n)) ? 'rgba(255,255,255,.45)' : 'rgba(45,22,6,.6)'}" stroke-width="${f3(sh * 0.7)}"/>`);
       if (o.only && l.score.length) out.push(`<path d="${svgPathData(l.score, H, false)}" fill="none" stroke="#2050ff" stroke-width="${f3(sh * 0.6)}"/>`);
     }
     out.push('</svg>');
     return out.join('');
   }
 
-  const FINISHES = {
-    natural: null, black: '#1c1c1e', navy: '#1e2b45', blue: '#3e6e98', white: '#f1eee7', walnut: '#4a2e19',
+  /** Sheet materials a layer can be made from (colours are for the preview). */
+  const MATERIALS = {
+    birch: { name: 'Baltic birch', color: '#e8cfa0', wood: true, buy: 'Baltic birch plywood' },
+    maple: { name: 'Maple', color: '#efdfbf', wood: true, buy: 'maple plywood' },
+    cherry: { name: 'Cherry', color: '#b06a3f', wood: true, buy: 'cherry plywood' },
+    walnut: { name: 'Walnut', color: '#5b3b25', wood: true, buy: 'walnut plywood' },
+    black: { name: 'Painted black', color: '#1c1c1e', paint: 'matte black', buy: 'MDF or birch, painted matte black' },
+    navy: { name: 'Painted navy', color: '#1e2b45', paint: 'navy blue', buy: 'MDF or birch, painted navy blue' },
+    blue: { name: 'Painted blue', color: '#3e6e98', paint: 'blue', buy: 'MDF or birch, painted blue' },
+    white: { name: 'Painted white', color: '#f1eee7', paint: 'white', buy: 'MDF or birch, painted white' },
   };
+  /** Quick colour schemes: [bottom layer, every layer above]. */
+  const SCHEMES = {
+    'birch-black': { name: 'Birch on black', bottom: 'black', top: 'birch' },
+    'birch-walnut': { name: 'Birch on walnut', bottom: 'walnut', top: 'birch' },
+    'walnut-birch': { name: 'Walnut on birch', bottom: 'birch', top: 'walnut' },
+    'walnut-white': { name: 'Walnut on white', bottom: 'white', top: 'walnut' },
+    'birch-navy': { name: 'Birch on navy', bottom: 'navy', top: 'birch' },
+    'maple-navy': { name: 'Maple on navy', bottom: 'navy', top: 'maple' },
+    'depth': { name: 'Depth shading (dark → light)', depth: true },
+  };
+  function schemeMaterials(key, N) {
+    const sc = SCHEMES[key] || SCHEMES['birch-black'];
+    if (sc.depth) {
+      if (N === 1) return ['birch'];
+      const mids = [];
+      for (let i = 0; i < N - 2; i++) mids.push(i < (N - 2) / 2 ? 'cherry' : 'maple');
+      return ['walnut', ...mids, 'birch'];
+    }
+    return Array.from({ length: N }, (_, i) => (i === 0 && N > 1 ? sc.bottom : sc.top));
+  }
+  function isDark(color) {
+    let r, g, b;
+    if (color[0] === '#') { r = parseInt(color.slice(1, 3), 16); g = parseInt(color.slice(3, 5), 16); b = parseInt(color.slice(5, 7), 16); }
+    else [r, g, b] = (color.match(/\d+/g) || [200, 200, 200]).map(Number);
+    return r * 0.3 + g * 0.59 + b * 0.11 < 110;
+  }
   /** Colour of layer k (1 = bottom) in the stacked preview. */
-  function layerColor(k, N, finish) {
-    const dark = [92, 58, 30], mid = [196, 152, 98], light = [236, 210, 165];
-    if (N > 1 && k === 1 && FINISHES[finish]) return FINISHES[finish];
-    let a = dark, t = N === 1 ? 1 : (k - 1) / (N - 1);
-    if (FINISHES[finish] && N > 1) { a = mid; t = N === 2 ? 1 : (k - 2) / (N - 2); }
-    return `rgb(${a.map((d, i) => Math.round(d + (light[i] - d) * t)).join(',')})`;
+  function layerColor(k, N, materials) {
+    const m = MATERIALS[(materials || [])[k - 1]];
+    return m ? m.color : MATERIALS.birch.color;
   }
 
   /** Laser-file look (red/blue/black on white) for on-screen layer inspection. */
@@ -198,7 +229,24 @@
   }
 
   // ---------- instructions ----------
-  const FINISH_NAMES = { black: 'painted black', navy: 'painted navy blue', blue: 'painted blue', white: 'painted white', walnut: 'stained dark walnut' };
+  const matOf = (s, k) => MATERIALS[(s.materials || [])[k - 1]] || MATERIALS.birch;
+  /** "At a glance" rows: material per layer + a shopping list. */
+  function materialRows(s, N) {
+    const per = [];
+    for (let k = N; k >= 1; k--) per.push(`Layer ${k}: <b>${matOf(s, k).name}</b>`);
+    const counts = new Map();
+    for (let k = 1; k <= N; k++) { const b = matOf(s, k).buy; counts.set(b, (counts.get(b) || 0) + 1); }
+    const shop = [...counts].map(([b, n]) => `${n} × ${b}`).join(', ');
+    const minIn = `${(s.W / 25.4).toFixed(2)}″ × ${(s.H / 25.4).toFixed(2)}″`;
+    return `<tr><th>Materials</th><td>${per.join('<br>')}</td></tr>` +
+      `<tr><th>Shopping list</th><td>${shop} — ${s.thickness} mm thick, each at least ${f3(s.W)} × ${f3(s.H)} mm (${minIn}). Note: “12×12” craft sheets usually measure about 11.75″.</td></tr>`;
+  }
+  function paintSteps(s, N) {
+    const painted = [];
+    for (let k = 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
+    if (!painted.length) return '';
+    return `<li>Paint ${painted.join(', ')} after cutting and before gluing. Spray paint gives the smoothest finish; let it dry fully.</li>`;
+  }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const inch = (mm) => (mm / 25.4).toFixed(2) + '"';
 
@@ -254,7 +302,7 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 <tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : 'rectangle'}</td></tr>
 <tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : 'Layered city blocks — streets and water are cut away'}</td></tr>
 <tr><th>Layers</th><td>${N} board${N > 1 ? 's' : ''} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>
-${N > 1 && s.finish && s.finish !== 'natural' ? `<tr><th>Bottom layer</th><td>Finish it <b>${esc(FINISH_NAMES[s.finish] || s.finish)}</b> before gluing (paint or stain, then let it dry fully)</td></tr>` : ''}
+${materialRows(s, N)}
 <tr><th>Area shown</th><td>${esc(meta.areaText || '')}<br><small>Centre ${esc(meta.center || '')}</small></td></tr>
 ${s.label && s.label.on && (s.label.title || (s.label.showSub && s.label.sub)) ? `<tr><th>Title</th><td>“${esc(s.label.title)}”${s.label.showSub && s.label.sub ? ` / “${esc(s.label.sub)}”` : ''} — ${s.label.mode === 'cut' && N >= 2 ? 'cut out of the upper layers so the bottom layer shows through the letters (keep the loose centres of letters like O and A and glue them back in place)' : 'engraved on the top layer'}</td></tr>` : ''}
 ${s.border > 0 ? `<tr><th>Border</th><td>${s.border} mm solid rim on every layer (keeps the pieces lined up)</td></tr>` : ''}
@@ -293,7 +341,7 @@ ${files.sheet ? `<p><b>Bonus:</b> <code>${files.sheet}</code> puts all ${N} laye
 
 <h2>Assembly</h2>
 <ol>
-<li>${s.style === 'lattice' && N > 1 ? `${s.finish && s.finish !== 'natural' ? `Finish the backer (layer 1): ${esc(FINISH_NAMES[s.finish] || '')}` : 'Paint or stain the backer (layer 1) if you like'}, and let it dry. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
+${paintSteps(s, N)}<li>${s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
 ${N > 1 ? `<li>Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}. ${s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
 <li>Continue up to layer ${N}. Press under a flat weight while it dries.</li>` : ''}
 ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>The four ${s.pins.d} mm holes in the corners line up through every layer — push dowels or toothpicks through them while gluing to keep everything registered.</li>` : ''}
@@ -337,5 +385,5 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
     return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   }
 
-  root.LMExport = { FINISHES, layerColor, layerSVG, previewSVG, laserViewSVG, layerPDF, buildZip, layerName, sheetLayout, readme };
+  root.LMExport = { MATERIALS, SCHEMES, schemeMaterials, isDark, layerColor, layerSVG, previewSVG, laserViewSVG, layerPDF, buildZip, layerName, sheetLayout, readme };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -19,6 +19,7 @@ Frame a location on the map, choose a size, shape and number of layers, and Lase
   - **Street lattice** (default): the streets are the wood, cut as one connected piece that sits on a painted backer board. Major roads can be raised a layer higher than local streets.
   - **Layered blocks**: city blocks are the pieces, and streets and water are cut away to reveal lower layers.
 - **Any number of layers (1–8).** For each feature (water, parks, major, local and service roads, paths, rail, buildings), choose which layer it sits on, or have it engraved or outlined with a light score line.
+- **Per-layer materials.** Choose birch, maple, cherry, walnut, or a painted colour for each layer, or a preset scheme such as *Birch on walnut* or *Walnut on white*. The preview shows it, and the instructions include a shopping list.
 - **Water depth.** Sea-floor depth turns the water into stepped depth bands (layered blocks style).
 - **Title on the border.** The place name and coordinates, engraved or cut out; curved along the rim on circles.
 - **Icons.** Drop hearts, stars, pins, houses and more at specific spots: solid, cut in, or engraved.
