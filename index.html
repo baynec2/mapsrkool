@@ -12,7 +12,11 @@
 <header class="top">
   <div class="brand">
     <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#3b4249"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#d3271f" stroke-width="1.1"/></svg>
-    LaserMaps <small>Layered street maps for laser cutting</small>
+    LaserMaps <small id="tagline">Layered street maps for laser cutting</small>
+  </div>
+  <div class="seg mode-seg" id="mode" role="radiogroup" aria-label="What are you making?">
+    <button type="button" data-v="laser" class="on">Laser cut</button>
+    <button type="button" data-v="print">3D print</button>
   </div>
 </header>
 
@@ -41,7 +45,10 @@
           <option value="304.8x304.8" selected>12 × 12 in</option>
           <option value="304.8x457.2">12 × 18 in</option>
           <option value="406.4x508">16 × 20 in</option>
+          <option value="150x150">150 × 150 mm</option>
+          <option value="180x180">180 × 180 mm</option>
           <option value="200x200">200 × 200 mm</option>
+          <option value="240x240">240 × 240 mm</option>
           <option value="300x300">300 × 300 mm</option>
           <option value="300x400">300 × 400 mm</option>
           <option value="custom">Custom…</option>
@@ -60,7 +67,10 @@
       </div>
       <div class="row2">
         <label class="field">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>
-        <label class="field">Laser bed
+        <label class="field print-only">Printer
+          <select id="printer"></select>
+        </label>
+        <label class="field laser-only">Laser bed
           <select id="bed">
             <option value="610x305">Fusion Pro 24 (24×12 in)</option>
             <option value="813x508" selected>Fusion Pro 32 (32×20 in)</option>
@@ -73,7 +83,22 @@
     </section>
 
     <!-- 3. LAYERS -->
-    <section>
+    <section class="print-only">
+      <h2><span class="num">3</span>Terrain &amp; heights</h2>
+      <label class="check"><input type="checkbox" id="pTerrain"> Include terrain (hills and valleys)</label>
+      <label class="field" id="pExagRow">Hill height <output id="pExagOut">2×</output><input id="pExag" type="range" min="1" max="6" step="0.5">
+        <small>How much taller than real the hills are. At true scale most cities look flat.</small></label>
+      <div class="row2">
+        <label class="field">Base thickness (mm)<input id="pBase" type="number" min="1" max="20" step="0.2"></label>
+        <label class="field">Road width <output id="pWsOut">1.2×</output><input id="pWidth" type="range" min="0.6" max="3" step="0.1"></label>
+      </div>
+      <label class="field">Building height <output id="pBOut">1.5×</output><input id="pBScale" type="range" min="0.5" max="5" step="0.25">
+        <small>Relative to real height, at the map's scale. Heights come from OpenStreetMap; untagged buildings get a typical height.</small></label>
+      <table class="feat print-feat" id="printTable"><thead><tr><th></th><th>Part</th><th>Colour</th><th>Raised (mm)</th></tr></thead><tbody></tbody></table>
+      <p class="hint">Each part is a separate piece of the 3MF file, so you can give each its own filament. The colours are for the preview and the instructions.</p>
+    </section>
+
+    <section class="laser-only">
       <h2><span class="num">3</span>Style &amp; layers</h2>
       <div class="seg style-seg" id="style" role="radiogroup" aria-label="Style">
         <button type="button" data-v="lattice" class="on"><b>Street lattice</b><small>streets are the wood</small></button>
@@ -154,7 +179,7 @@
         </div>
         <div class="row2">
           <label class="field">Letter height (mm)<input id="labelSize" type="number" min="2" max="40" step="0.5"></label>
-          <label class="field">Made by
+          <label class="field laser-only">Made by
             <select id="labelMode">
               <option value="engrave">Engraving</option>
               <option value="cut">Cutting out (bottom layer shows through)</option>
@@ -181,7 +206,8 @@
       <div id="status" class="status" aria-live="polite"></div>
       <div id="stats" class="stats" hidden></div>
       <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
-      <p class="hint small">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
+      <p class="hint small print-only">The ZIP holds a multi-colour <b>3MF</b> (one part per colour), a single-colour STL, separate STLs, and a <b>START HERE</b> sheet for Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.</p>
+      <p class="hint small laser-only">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
     </section>
     <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
   </aside>
@@ -229,6 +255,7 @@
 <script src="vendor/three/OrbitControls.js"></script>
 <script src="vendor/three/GLTFExporter.js"></script>
 <script src="js/render3d.js"></script>
+<script src="js/print.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

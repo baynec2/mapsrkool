@@ -219,6 +219,35 @@
       applyExplode();
       if (!camera.userData.placed) { resetView(); camera.userData.placed = true; }
     }
+    /** Show a 3D-print model: { parts: [{name, color, mesh: {pos, idx}}], maxZ }. */
+    function setParts(pr, s) {
+      if (model && modelKey === pr) return;
+      if (model) { holder.remove(model); disposeGroup(model); }
+      model = new THREE.Group();
+      model.userData.layers = [];
+      for (const p of pr.parts) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(p.mesh.pos, 3));
+        g.setIndex(new THREE.BufferAttribute(p.mesh.idx, 1));
+        const mat = new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.82, metalness: 0, flatShading: true });
+        const me = new THREE.Mesh(g, mat);
+        me.castShadow = me.receiveShadow = true;
+        me.name = p.name;
+        me.userData.key = p.key;
+        model.add(me);
+      }
+      modelKey = pr;
+      dims = { W: s.W, H: s.H, t: pr.maxZ, N: 1 };
+      model.position.set(-s.W / 2, -s.H / 2, 0);
+      holder.add(model);
+      frameLight();
+      applyExplode();
+      if (!camera.userData.placed) { resetView(); camera.userData.placed = true; }
+    }
+    function setPartColor(key, color) {
+      if (!model) return;
+      for (const me of model.children) if (me.userData.key === key) me.material.color.set(color);
+    }
     function setMaterials(materials) {
       if (!model) return;
       for (const L of model.userData.layers) {
@@ -239,6 +268,8 @@
     }
     return {
       setModel,
+      setParts,
+      setPartColor,
       setMaterials,
       setExplode(mm) { explode = mm; applyExplode(); },
       resetView, topView,

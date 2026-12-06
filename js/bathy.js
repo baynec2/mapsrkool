@@ -61,7 +61,7 @@
       jobs.push((async () => {
         const t = await loadTile(z, tx, ty);
         done++;
-        onStatus && onStatus(`Downloading water-depth data… ${done}/${cols * rows}`);
+        onStatus && onStatus(`Downloading elevation data… ${done}/${cols * rows}`);
         if (!t) return;
         const ox = (tx - tx0) * 256, oy = (ty - ty0) * 256;
         for (let r = 0; r < 256; r++) data.set(t.subarray(r * 256, r * 256 + 256), (oy + r) * W + ox);

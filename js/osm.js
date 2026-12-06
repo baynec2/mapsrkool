@@ -173,6 +173,18 @@
         /^(wood|scrub|heath|grassland)$/.test(t.natural || '')) return 'parks';
     return null;
   }
+  /** Real-world building height (m) from OSM tags, with sensible guesses when untagged. */
+  function buildingHeight(t) {
+    const num = (v) => {
+      if (!v) return NaN;
+      const f = parseFloat(String(v).replace(',', '.'));
+      return isNaN(f) ? NaN : /ft|'/.test(v) ? f * 0.3048 : f;
+    };
+    let h = num(t.height);
+    if (!(h > 0) && t['building:levels']) h = num(t['building:levels']) * 3.2 + (num(t['roof:levels']) > 0 ? num(t['roof:levels']) * 2 : 0);
+    if (!(h > 0)) h = { house: 7, detached: 7, semidetached_house: 7, terrace: 8, residential: 10, apartments: 15, garage: 3, garages: 3, shed: 3, roof: 4, carport: 3, hut: 3, cabin: 4, commercial: 12, office: 15, retail: 6, industrial: 8, warehouse: 9, church: 15, cathedral: 30, school: 10, hospital: 20 }[t.building] || 8;
+    return h;
+  }
   const underground = (t) => (t.tunnel && t.tunnel !== 'no') || t.covered === 'yes' ||
     (t.layer && parseInt(t.layer, 10) < 0 && !t.bridge) || t.location === 'underground';
 
@@ -183,7 +195,11 @@
   function parse(json, project, W, H) {
     const lines = {}, areas = {};
     const pushLine = (cat, pts, width) => (lines[cat] = lines[cat] || []).push({ pts, width });
-    const pushArea = (cat, rings) => (areas[cat] = areas[cat] || []).push(rings);
+    const heights = []; // metres, one per entry of areas.buildings
+    const pushArea = (cat, rings, t) => {
+      (areas[cat] = areas[cat] || []).push(rings);
+      if (cat === 'buildings') heights.push(buildingHeight(t || {}));
+    };
     const proj = (g) => g.map((p) => project(p.lon, p.lat));
     const coastWays = [];
     const closedWay = (el) => el.nodes && el.nodes.length > 3 && el.nodes[0] === el.nodes[el.nodes.length - 1];
@@ -209,17 +225,17 @@
           continue;
         }
         const cat = classifyArea(t);
-        if (cat && closedWay(el)) pushArea(cat, [proj(el.geometry)]);
+        if (cat && closedWay(el)) pushArea(cat, [proj(el.geometry)], t);
       } else if (el.type === 'relation' && el.members) {
         const cat = classifyArea(t);
         if (!cat || (t.type && t.type !== 'multipolygon')) continue;
         const ways = el.members.filter((m) => m.type === 'way' && m.geometry).map((m) => m.geometry);
         const rings = joinWays(ways, false).filter((c) => c.length >= 4).map(proj);
-        if (rings.length) pushArea(cat, rings);
+        if (rings.length) pushArea(cat, rings, t);
       }
     }
     const coast = joinWays(coastWays, true).map(proj);
-    return { lines, areas, coast, W, H };
+    return { lines, areas, coast, W, H, buildingHeights: heights };
   }
 
   root.LMOsm = { ENDPOINTS, CATEGORIES, HIGHWAY, buildQuery, fetchOverpass, makeProjection, parse, mercX, mercY };

@@ -1,6 +1,6 @@
 # LaserMaps
 
-**Turn any place in the world into a layered, laser-cut wooden street map, with ready-to-cut files for an Epilog Fusion Pro.**
+**Turn any place in the world into a layered, laser-cut wooden street map with ready-to-cut files for an Epilog Fusion Pro, or into a multi-colour 3D-printed city model.**
 
 Frame a location on the map, choose a size, shape and number of layers, and LaserMaps produces one true-size cut file per board, plus a step-by-step instruction sheet for the Epilog Software Suite.
 
@@ -21,6 +21,7 @@ Frame a location on the map, choose a size, shape and number of layers, and Lase
 - **Any number of layers (1–8).** For each feature (water, parks, major, local and service roads, paths, rail, buildings), choose which layer it sits on, or have it engraved or outlined with a light score line.
 - **Per-layer materials.** Choose birch, maple, cherry, walnut, or a painted colour for each layer, or a preset scheme such as *Birch on walnut* or *Walnut on white*. The preview shows it, and the instructions include a shopping list.
 - **Interactive 3D view.** Orbit and zoom around the finished piece in its real woods, with real layer heights and shadows. *Explode layers* pulls them apart to show how they stack, and *Save image* exports a PNG. The ZIP also includes `model.glb`, a real-size 3D model anyone can open in a 3D viewer.
+- **3D print mode.** Switch the header to *3D print* to make a printable model instead: real terrain (with adjustable hill height), every building at its OpenStreetMap height, and raised roads, water, parks, rail, title and icons. You get a multi-colour **3MF** with one part per feature (ready for an AMS/MMU in Bambu Studio, OrcaSlicer or PrusaSlicer), a single-colour STL, and separate STLs. Every part is a watertight mesh, and parts never overlap, so each colour stays clean.
 - **Water depth.** Sea-floor depth turns the water into stepped depth bands (layered blocks style).
 - **Title on the border.** The place name and coordinates, engraved or cut out; curved along the rim on circles.
 - **Icons.** Drop hearts, stars, pins, houses and more at specific spots: solid, cut in, or engraved.
@@ -77,6 +78,7 @@ In the Epilog Software Suite: **Import** the PDF at 100%, set **Split by: Color*
 | `js/text.js` | Title layout: opentype.js glyph outlines, straight or curved along the rim |
 | `js/icons.js` | Icon shapes |
 | `js/render3d.js` | three.js 3D preview (extruded layers, wood textures, explode view) and GLB export |
+| `js/print.js` | 3D-print model: terrain base, draped feature parts, buildings, STL/3MF writers |
 | `js/export.js` | PDF and SVG writers, stacked preview, instruction sheet, ZIP |
 | `js/app.js` | User interface (Leaflet map, controls, live frame overlay) |
 
@@ -91,7 +93,7 @@ Everything runs in the browser. Settings, icons and the title are saved in `loca
 ## Data sources and limits
 
 - **Streets, water, parks and buildings:** [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, via the public Overpass API. These servers are free and sometimes busy; the app retries and falls back to mirrors. Very large areas (more than about 100 km²) may be slow or rejected.
-- **Water depth:** the public [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (GEBCO/ETOPO, plus NOAA along many coasts). Depth is good for seas and bays; most lakes and rivers have none.
+- **Elevation and water depth:** the public [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (GEBCO/ETOPO, plus NOAA along many coasts). Depth is good for seas and bays; most lakes and rivers have none.
 - **Place search:** [Nominatim](https://nominatim.org).
 - **Base map:** OpenStreetMap standard tiles. Please follow the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/), which allows light personal use.
 

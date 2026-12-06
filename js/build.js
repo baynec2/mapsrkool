@@ -334,5 +334,5 @@
     return board.filter((p) => G.CL.Clipper.Area(p) > 0).length;
   }
 
-  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame };
+  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame, categoryGeometry };
 })(typeof window !== 'undefined' ? window : globalThis);

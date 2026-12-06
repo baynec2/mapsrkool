@@ -11,6 +11,7 @@
     W: 304.8, H: 304.8, units: 'in', shape: 'rect', border: 6, bed: '813x508',
     layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
     style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
+    mode: 'laser', print: null,
     cats: {}, icons: [], depth: { method: 'balanced', custom: '' }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
   };
   const isDepth = (m) => typeof m === 'string' && m.startsWith('depth:');
@@ -39,6 +40,19 @@
   st.label = Object.assign({ on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true }, saved.label || {});
   if (migrateToLattice || !Object.keys(st.cats).length || CATS.some((c) => !st.cats[c.key])) resetModes();
   if (migrateToLattice) for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
+  // 3D-print settings (merged over the defaults so new options appear for old saves)
+  const PRINT_ON = { water: true, parks: true, roads: true, paths: false, rail: true, buildings: true, title: true, icons: true };
+  {
+    const D = JSON.parse(JSON.stringify(LMPrint.DEFAULTS)), sp = saved.print || {};
+    st.print = Object.assign(D, sp, {
+      colors: Object.assign(D.colors, sp.colors || {}),
+      heights: Object.assign(D.heights, sp.heights || {}),
+      on: Object.assign({}, PRINT_ON, sp.on || {}),
+    });
+  }
+  const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
+  /** Is this OSM category used by the current mode? */
+  const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
   let raw = null;        // { json, bbox, cats: Set }
@@ -219,6 +233,13 @@
     checkBed();
   }
   function checkBed() {
+    if (st.mode === 'print') {
+      const [pw, ph] = st.print.printer.split('x').map(Number);
+      const ok = (st.W <= pw && st.H <= ph) || (st.W <= ph && st.H <= pw);
+      $('sizeWarn').hidden = ok;
+      $('sizeWarn').textContent = ok ? '' : `This size is bigger than the selected printer's ${pw} × ${ph} mm bed. Choose a smaller size.`;
+      return;
+    }
     const [bw, bh] = st.bed.split('x').map(Number);
     const fits = (st.W <= bw && st.H <= bh);
     const fitsRot = (st.W <= bh && st.H <= bw);
@@ -450,6 +471,7 @@
   function iconModeOptions(ic) {
     const N = st.layers;
     const o = [];
+    if (st.mode === 'print') return '<option selected>Raised</option>';
     if (st.style === 'lattice') {
       o.push(['raised', 'Solid, full height']);
       for (let k = 2; k < N; k++) o.push([String(k), `Solid up to layer ${k}`]);
@@ -553,15 +575,16 @@
     return ['n', 's', 'e', 'w'].every((k) => Math.abs(a[k] - b[k]) < tol);
   }
   const needDepth = () => st.style !== 'lattice' && st.cats.water.on && isDepth(st.cats.water.mode) && st.layers >= 3;
+  const needElev = () => (st.mode === 'print' ? st.print.terrain : needDepth());
   function needsFetch() {
     if (needsOverpass()) return true;
-    return needDepth() && !raw.elev;
+    return needElev() && !raw.elev;
   }
   function needsOverpass() {
     if (!raw) return true;
     if (Math.abs(raw.W / raw.H - st.W / st.H) > 1e-3) return true;
     if (!bboxSame(raw.bbox, frameBBox())) return true;
-    return CATS.some((c) => st.cats[c.key].on && !raw.cats.has(c.key));
+    return CATS.some((c) => catOn(c.key) && !raw.cats.has(c.key));
   }
   function markStale() {
     const stale = needsFetch();
@@ -593,17 +616,18 @@
         if (!$('mapWrap').classList.contains('on')) { showTab('map'); await nextFrame(); }
         const a = areaInfo();
         if (a.km2 > 120 && !confirm(`That's a big area (${a.km2.toFixed(0)} km²). Downloading may take a long time or fail, and streets will be extremely fine at this size. Continue?`)) return;
-        if (st.cats.buildings.on && a.km2 > 8 && !confirm('Buildings are switched on for a large area — this can be a huge download. Continue?')) return;
-        const cats = new Set(CATS.filter((c) => st.cats[c.key].on).map((c) => c.key));
+        if (catOn('buildings') && a.km2 > 8 && !confirm('Buildings are switched on for a large area — this can be a huge download. Continue?')) return;
+        const cats = new Set(CATS.filter((c) => catOn(c.key)).map((c) => c.key));
         const onCats = {}; cats.forEach((k) => (onCats[k] = true));
         const bbox = a.b;
         const json = await LMOsm.fetchOverpass(LMOsm.buildQuery(bbox, onCats), setStatus);
         raw = { json, bbox, cats, W: st.W, H: st.H, center: a.center, areaText: `${a.wKm} × ${a.hKm} km (scale ≈ 1:${a.scale.toLocaleString()})` };
       }
-      if (needDepth() && !raw.elev) {
+      if (needElev() && !raw.elev) {
         try { raw.elev = await LMBathy.fetchElevation(raw.bbox, setStatus); }
-        catch (e) { console.warn(e); setStatus('Could not download water-depth data; water will be cut as one level.'); }
+        catch (e) { console.warn(e); setStatus(st.mode === 'print' ? 'Could not download elevation data; the base will be flat.' : 'Could not download water-depth data; water will be cut as one level.'); }
       }
+      if (st.mode === 'print') { await runPrint(); return; }
       const s = settingsForBuild();
       setStatus('Reading map data…'); await nextFrame();
       const proj = LMOsm.makeProjection(raw.bbox, s.W, s.H);
@@ -636,7 +660,134 @@
   }
   $('genBtn').addEventListener('click', () => run(true));
 
+  // ---------------- 3D print ----------------
+  function printSettings() {
+    const b = raw.bbox;
+    const widthM = (LMOsm.mercX(b.e) - LMOsm.mercX(b.w)) * Math.cos(((b.s + b.n) / 2) * Math.PI / 180);
+    const label = resolvedLabel(raw.center);
+    label.on = label.on && st.print.on.title;
+    const cats = {};
+    for (const c of CATS) cats[c.key] = { on: catOn(c.key), mode: 1 };
+    return { kind: 'print', W: st.W, H: st.H, shape: st.shape, border: st.border, label, cats, mmPerM: st.W / widthM, print: JSON.parse(JSON.stringify(st.print)) };
+  }
+  async function runPrint() {
+    const s = printSettings();
+    setStatus('Reading map data…'); await nextFrame();
+    const proj = LMOsm.makeProjection(raw.bbox, s.W, s.H);
+    const data = LMOsm.parse(raw.json, proj, s.W, s.H);
+    let grid = null;
+    if (s.print.terrain && raw.elev) {
+      const key = 'p' + s.W + 'x' + s.H;
+      if (!raw.pgrid || raw.pgridKey !== key) { raw.pgrid = LMBathy.blur(LMBathy.sampleGrid(raw.elev, raw.bbox, s.W, s.H, Math.max(s.W, s.H) / 240), 1, 2); raw.pgridKey = key; }
+      grid = raw.pgrid;
+    }
+    s.icons = st.print.on.icons ? st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, x, y }; }) : [];
+    const t0 = performance.now();
+    result = LMPrint.buildPrint(data, s, grid, setStatus);
+    result.kind = 'print';
+    built = s;
+    setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
+    showStats();
+    $('dlBtn').disabled = false;
+    $('previewTab').disabled = false;
+    renderPreview();
+    showTab('preview');
+  }
+  const PRINT_ROWS = [
+    { key: 'base', label: 'Base & terrain' },
+    { key: 'water', label: 'Water' },
+    { key: 'parks', label: 'Parks & green space' },
+    { key: 'roads', label: 'Roads' },
+    { key: 'paths', label: 'Footpaths & cycleways' },
+    { key: 'rail', label: 'Railways & tram lines' },
+    { key: 'buildings', label: 'Buildings' },
+    { key: 'title', label: 'Title (on the border)' },
+    { key: 'icons', label: 'Icons' },
+  ];
+  function renderPrintUI() {
+    const P = st.print;
+    $('pTerrain').checked = P.terrain;
+    $('pExag').value = P.exag; $('pExagOut').textContent = P.exag + '×';
+    $('pExagRow').classList.toggle('off', !P.terrain); $('pExag').disabled = !P.terrain;
+    $('pBase').value = P.base;
+    $('pWidth').value = P.widthScale; $('pWsOut').textContent = P.widthScale.toFixed(1) + '×';
+    $('pBScale').value = P.bScale; $('pBOut').textContent = P.bScale + '×';
+    $('printer').value = P.printer;
+    const tb = $('printTable').querySelector('tbody');
+    tb.innerHTML = '';
+    for (const r of PRINT_ROWS) {
+      const tr = document.createElement('tr');
+      const fixed = r.key === 'base';
+      const on = fixed || P.on[r.key];
+      tr.className = on ? '' : 'off';
+      const h = r.key === 'base' ? `<span class="na">${P.base} mm</span>` : r.key === 'buildings' ? '<span class="na">real</span>'
+        : `<input type="number" min="0.2" max="10" step="0.2" value="${P.heights[r.key]}" aria-label="${r.label} height above the surface (mm)" title="Height above the surface (mm)">`;
+      tr.innerHTML = `<td>${fixed ? '' : `<input type="checkbox" ${on ? 'checked' : ''} aria-label="include ${r.label}">`}</td><td>${r.label}</td>` +
+        `<td><input type="color" value="${P.colors[r.key]}" aria-label="${r.label} colour"></td><td>${h}</td>`;
+      const cb = tr.querySelector('input[type=checkbox]');
+      if (cb) cb.onchange = () => { P.on[r.key] = cb.checked; renderPrintUI(); changed(); };
+      const col = tr.querySelector('input[type=color]');
+      col.oninput = () => {
+        P.colors[r.key] = col.value; save();
+        if (result && result.kind === 'print') { for (const p of result.parts) if (p.key === r.key) p.color = col.value; built.print.colors[r.key] = col.value; viewer && viewer.setPartColor(r.key, col.value); }
+      };
+      const hin = tr.querySelector('input[type=number]');
+      if (hin) hin.onchange = () => { P.heights[r.key] = Math.max(0.2, Math.min(10, +hin.value || 1)); changed(); };
+      tb.appendChild(tr);
+    }
+  }
+  $('printer').innerHTML = LMPrint.PRINTERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('printer').addEventListener('change', () => { st.print.printer = $('printer').value; checkBed(); changed(); });
+  $('pTerrain').addEventListener('change', () => { st.print.terrain = $('pTerrain').checked; renderPrintUI(); changed(); });
+  $('pExag').addEventListener('input', () => { st.print.exag = +$('pExag').value; $('pExagOut').textContent = st.print.exag + '×'; });
+  $('pExag').addEventListener('change', () => changed());
+  $('pBase').addEventListener('change', () => { st.print.base = Math.max(1, Math.min(20, +$('pBase').value || 3)); renderPrintUI(); changed(); });
+  $('pWidth').addEventListener('input', () => { st.print.widthScale = +$('pWidth').value; $('pWsOut').textContent = st.print.widthScale.toFixed(1) + '×'; });
+  $('pWidth').addEventListener('change', () => changed());
+  $('pBScale').addEventListener('input', () => { st.print.bScale = +$('pBScale').value; $('pBOut').textContent = st.print.bScale + '×'; });
+  $('pBScale').addEventListener('change', () => changed());
+
+  /** Shrink the piece to fit the printer, keeping its proportions. */
+  function fitToPrinter() {
+    const [bw, bh] = st.print.printer.split('x').map(Number);
+    if ((st.W <= bw && st.H <= bh) || (st.W <= bh && st.H <= bw)) return false;
+    const k = Math.max(Math.min((bw - 10) / st.W, (bh - 10) / st.H), Math.min((bh - 10) / st.W, (bw - 10) / st.H));
+    st.W = Math.floor(st.W * k); st.H = Math.floor(st.H * k);
+    if (st.shape === 'circle') st.W = st.H = Math.min(st.W, st.H);
+    st.units = 'mm';
+    return true;
+  }
+  function setMode(m) {
+    st.mode = m;
+    document.body.classList.toggle('mode-print', m === 'print');
+    document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === m));
+    $('tagline').textContent = m === 'print' ? 'Multi-colour 3D-printable city maps' : 'Layered street maps for laser cutting';
+    $('dlBtn').textContent = m === 'print' ? '⬇ Download 3D print files (.zip)' : '⬇ Download laser files (.zip)';
+    document.title = m === 'print' ? 'LaserMaps: 3D-printable city maps' : 'LaserMaps — layered wooden street maps for laser cutting';
+  }
+  document.querySelectorAll('#mode button').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.v === st.mode) return;
+    setMode(b.dataset.v);
+    const resized = st.mode === 'print' && fitToPrinter();
+    result = null; built = null;
+    $('dlBtn').disabled = true; $('stats').hidden = true; $('previewTab').disabled = true;
+    showTab('map');
+    syncSizeInputs(); renderIcons(); renderPrintUI();
+    setStatus(resized ? `Resized to ${st.W} × ${st.H} mm to fit your printer.` : '');
+    changed(true);
+  }));
+
   function showStats() {
+    if (result.kind === 'print') {
+      const r = result, f1 = (v) => v.toFixed(1);
+      $('stats').hidden = false;
+      $('stats').innerHTML = `Size: ${f1(built.W)} × ${f1(built.H)} × ${f1(r.maxZ)} mm<br>` +
+        `${r.parts.length} parts, ${r.stats.tris.toLocaleString()} triangles<br>` +
+        (r.surf.flat ? 'Flat base' : `Terrain: ${Math.round(r.stats.eMin)}–${Math.round(r.stats.eMax)} m, ${f1(r.stats.relief)} mm of relief`) +
+        (r.stats.buildings ? `<br>Buildings: ${r.stats.buildings.toLocaleString()}` : '') +
+        r.warnings.map((w) => `<div class="w">⚠ ${w}</div>`).join('');
+      return;
+    }
     const N = result.layers.length;
     const lines = result.layers.map((l) => {
       const ops = [l.engrave.length ? 'engrave' : '', l.score.length ? 'score' : '', 'cut'].filter(Boolean).join(' + ');
@@ -661,6 +812,22 @@
     if (!result) return;
     const chips = $('layerChips');
     chips.innerHTML = '';
+    const isPrint = result.kind === 'print';
+    document.querySelector('.view3d-tools label').hidden = isPrint;
+    if (isPrint) {
+      $('view3d').hidden = false; $('previewBox').hidden = true;
+      chips.innerHTML = result.parts.map((p) => `<span class="part-chip"><i style="background:${p.color}"></i>${p.name}</span>`).join('');
+      try {
+        if (!viewer) viewer = LMRender3D.create($('view3dCanvas'));
+        viewer.setParts(result, built);
+        viewer.setVisible(true);
+        $('legend').innerHTML = `Drag to orbit, scroll to zoom, right-drag to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${result.maxZ.toFixed(1)} mm.`;
+      } catch (e) {
+        console.error(e);
+        $('legend').textContent = '3D view is not available in this browser (WebGL is turned off or unsupported).';
+      }
+      return;
+    }
     const mk = (label, mode) => {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = label;
@@ -728,13 +895,13 @@
     $('dlBtn').disabled = true;
     try {
       const nm = (place || `map ${raw.center[0].toFixed(3)} ${raw.center[1].toFixed(3)}`);
-      const slug = 'lasermap-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + `-${built.layers}L`;
+      const slug = 'lasermap-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + (result.kind === 'print' ? '-3d-print' : `-${built.layers}L`);
       const meta = {
         place: nm, slug, date: new Date().toISOString().slice(0, 10),
         areaText: raw.areaText, center: `${raw.center[0].toFixed(5)}, ${raw.center[1].toFixed(5)}`,
         bbox: raw.bbox,
       };
-      const blob = await LMExport.buildZip(result, built, meta, setStatus);
+      const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, built, meta, setStatus);
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = slug + '.zip';
@@ -750,6 +917,8 @@
   });
 
   // ---------------- init ----------------
+  setMode(st.mode);
+  renderPrintUI();
   syncSizeInputs();
   renderLayerUI();
   ovCenter = areaInfo().center;
