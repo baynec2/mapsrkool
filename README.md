@@ -1,5 +1,7 @@
 # mapsrkool
 
+**[Open mapsrkool in your browser →](https://baynec2.github.io/mapsrkool/)** No install needed.
+
 **Turn any place in the world into a layered, laser-cut wooden street map with ready-to-cut files for an Epilog Fusion Pro, or into a multi-colour 3D-printed city model.**
 
 Frame a location on the map, choose a size, shape and number of layers, and mapsrkool produces one true-size cut file per board, plus a step-by-step instruction sheet for the Epilog Software Suite.
@@ -33,9 +35,9 @@ Frame a location on the map, choose a size, shape and number of layers, and maps
   - `model.glb`: a real-size 3D model (open it at [3dviewer.net](https://3dviewer.net), in Windows 3D Viewer or Blender)
   - `preview.svg` and `settings.json`
 
-## Quick start
+## Run it locally
 
-There's no build step, no install and no API keys. You need Python 3 (preinstalled on macOS) and an internet connection.
+You can also run it on your own computer. There's no build step, no install and no API keys. You need Python 3 (preinstalled on macOS) and an internet connection.
 
 ```bash
 git clone https://github.com/baynec2/mapsrkool.git
