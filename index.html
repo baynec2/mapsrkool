@@ -196,7 +196,16 @@
     </div>
     <div id="previewWrap" class="view">
       <div class="layer-chips" id="layerChips"></div>
-      <div class="preview-box"><div id="previewSvg"></div></div>
+      <div class="preview-box" id="previewBox"><div id="previewSvg"></div></div>
+      <div id="view3d" class="view3d" hidden>
+        <div id="view3dCanvas" class="view3d-canvas"></div>
+        <div class="view3d-tools">
+          <label>Explode layers <input id="explode" type="range" min="0" max="40" step="1" value="0"> <output id="explodeOut">0 mm</output></label>
+          <button type="button" id="view3dReset">Reset view</button>
+          <button type="button" id="view3dTop">Top view</button>
+          <button type="button" id="view3dShot">Save image</button>
+        </div>
+      </div>
       <div class="legend" id="legend"></div>
     </div>
   </main>
@@ -214,6 +223,10 @@
 <script src="js/bathy.js"></script>
 <script src="js/build.js"></script>
 <script src="js/export.js"></script>
+<script src="vendor/three/three.min.js"></script>
+<script src="vendor/three/OrbitControls.js"></script>
+<script src="vendor/three/GLTFExporter.js"></script>
+<script src="js/render3d.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

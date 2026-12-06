@@ -161,3 +161,13 @@ h2 .opt { font-weight: 400; color: var(--muted); font-size: 12px; }
 .stack-row .bar { height: 26px !important; line-height: 26px !important; border-radius: 4px; font-size: 11px; padding-left: 8px; color: rgba(0,0,0,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
 .stack-row .bar.dark { color: rgba(255,255,255,.88); }
 .stack-row select { padding: 4px 5px; font-size: 12px; }
+
+[hidden] { display: none !important; }
+/* 3D view */
+.view3d { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 0 14px 10px; }
+.view3d-canvas { flex: 1; min-height: 0; border-radius: 8px; overflow: hidden; cursor: grab; }
+.view3d-canvas:active { cursor: grabbing; }
+.view3d-tools { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 2px 0; color: #e8dccb; font-size: 12.5px; }
+.view3d-tools label { display: flex; gap: 8px; align-items: center; margin-right: auto; }
+.view3d-tools output { min-width: 40px; }
+.view3d-tools button { background: rgba(255,255,255,.1); color: #f2e6d4; border-color: rgba(255,255,255,.2); font-size: 12.5px; padding: 5px 11px; }

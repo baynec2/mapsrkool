@@ -45,6 +45,7 @@
   let result = null;     // build output
   let built = null;      // settings snapshot used for result
   let previewMode = 'stack';
+  let viewer = null; // 3D viewer, created on first use
   let place = st.place || '';
 
   // ---------------- map ----------------
@@ -660,9 +661,35 @@
       chips.appendChild(b);
     };
     mk('Assembled stack', 'stack');
+    mk('3D view', '3d');
     const sep = document.createElement('span'); sep.className = 'sep'; chips.appendChild(sep);
     result.layers.forEach((l) => mk(`Layer ${l.n} file${l.n === 1 ? ' (bottom)' : l.n === result.layers.length ? ' (top)' : ''}`, l.n));
     const box = $('previewSvg');
+    const is3d = previewMode === '3d';
+    $('view3d').hidden = !is3d;
+    $('previewBox').hidden = is3d;
+    if (viewer) viewer.setVisible(is3d);
+    if (is3d) {
+      try {
+        if (!viewer) viewer = LMRender3D.create($('view3dCanvas'));
+        if (viewer.modelFor !== result) {
+          $('legend').textContent = 'Building 3D model…';
+          const forResult = result;
+          setTimeout(() => {
+            if (previewMode !== '3d' || result !== forResult) return;
+            viewer.setModel(result, built); viewer.modelFor = result; viewer.setVisible(true); renderPreview();
+          }, 30);
+          return;
+        }
+        viewer.setModel(result, built);
+        viewer.setVisible(true);
+        $('legend').innerHTML = `Drag to orbit · scroll to zoom · right-drag (or two-finger drag) to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${(built.thickness * result.layers.length).toFixed(1)} mm.`;
+      } catch (e) {
+        console.error(e);
+        $('legend').textContent = '3D view is not available in this browser (WebGL is turned off or unsupported).';
+      }
+      return;
+    }
     if (previewMode === 'stack') {
       box.innerHTML = LMExport.previewSVG(result, built);
       $('legend').innerHTML = `What the glued-up map will look like${built.style === 'lattice' ? '' : ' (darker = deeper layer)'}. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} mm.`;
@@ -675,6 +702,17 @@
         `<span>${l.pieces} piece${l.pieces === 1 ? '' : 's'}</span>`;
     }
   }
+
+  $('explode').addEventListener('input', () => { $('explodeOut').textContent = $('explode').value + ' mm'; viewer && viewer.setExplode(+$('explode').value); });
+  $('view3dReset').addEventListener('click', () => viewer && viewer.resetView());
+  $('view3dTop').addEventListener('click', () => viewer && viewer.topView());
+  $('view3dShot').addEventListener('click', () => {
+    if (!viewer) return;
+    const a = document.createElement('a');
+    a.href = viewer.screenshot();
+    a.download = `lasermap-3d-${(place || 'map').toLowerCase().replace(/[^\w]+/g, '-')}.png`;
+    a.click();
+  });
 
   // ---------------- download ----------------
   $('dlBtn').addEventListener('click', async () => {

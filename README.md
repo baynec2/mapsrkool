@@ -20,6 +20,7 @@ Frame a location on the map, choose a size, shape and number of layers, and Lase
   - **Layered blocks**: city blocks are the pieces, and streets and water are cut away to reveal lower layers.
 - **Any number of layers (1–8).** For each feature (water, parks, major, local and service roads, paths, rail, buildings), choose which layer it sits on, or have it engraved or outlined with a light score line.
 - **Per-layer materials.** Choose birch, maple, cherry, walnut, or a painted colour for each layer, or a preset scheme such as *Birch on walnut* or *Walnut on white*. The preview shows it, and the instructions include a shopping list.
+- **Interactive 3D view.** Orbit and zoom around the finished piece in its real woods, with real layer heights and shadows. *Explode layers* pulls them apart to show how they stack, and *Save image* exports a PNG. The ZIP also includes `model.glb`, a real-size 3D model anyone can open in a 3D viewer.
 - **Water depth.** Sea-floor depth turns the water into stepped depth bands (layered blocks style).
 - **Title on the border.** The place name and coordinates, engraved or cut out; curved along the rim on circles.
 - **Icons.** Drop hearts, stars, pins, houses and more at specific spots: solid, cut in, or engraved.
@@ -28,6 +29,7 @@ Frame a location on the map, choose a size, shape and number of layers, and Lase
   - `00_START_HERE.html`: cutting and assembly instructions written for that specific map
   - `pdf/Layer-N-of-M_*.pdf` and `svg/…`: one true-size file per board
   - an all-layers-on-one-sheet file, when everything fits on your bed
+  - `model.glb`: a real-size 3D model (open it at [3dviewer.net](https://3dviewer.net), in Windows 3D Viewer or Blender)
   - `preview.svg` and `settings.json`
 
 ## Quick start
@@ -74,6 +76,7 @@ In the Epilog Software Suite: **Import** the PDF at 100%, set **Split by: Color*
 | `js/bathy.js` | Terrain tiles → depth grid → smoothed marching-squares depth contours |
 | `js/text.js` | Title layout: opentype.js glyph outlines, straight or curved along the rim |
 | `js/icons.js` | Icon shapes |
+| `js/render3d.js` | three.js 3D preview (extruded layers, wood textures, explode view) and GLB export |
 | `js/export.js` | PDF and SVG writers, stacked preview, instruction sheet, ZIP |
 | `js/app.js` | User interface (Leaflet map, controls, live frame overlay) |
 

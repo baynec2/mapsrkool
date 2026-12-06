@@ -314,6 +314,8 @@ ${s.border > 0 ? `<tr><th>Border</th><td>${s.border} mm solid rim on every layer
 <table><tr><th>#</th><th>File</th><th>What it is</th><th>Laser operations (in order)</th></tr>${rows}</table>
 ${files.sheet ? `<p><b>Bonus:</b> <code>${files.sheet}</code> puts all ${N} layers side by side on one ${f3(files.sheetW)} × ${f3(files.sheetH)} mm sheet, if you'd rather cut everything from one board in a single job.</p>` : ''}
 
+${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D model of the finished piece, in your chosen woods and colours. Open it in any 3D viewer: drag it onto <a href="https://3dviewer.net">3dviewer.net</a>, use Windows 3D Viewer, or import it into Blender. It's handy for showing someone the design before you cut.</p>` : ''}
+
 <h2>Colour key</h2>
 <table>
 <tr><th>In the file</th><th>Epilog process</th><th>What it does</th></tr>
@@ -377,6 +379,13 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
         folder.file(files.sheet, await layerPDF(sheet, ss, `${meta.place || 'LaserMap'} - all layers`));
         folder.file(`svg/All-${N}-layers_one-sheet.svg`, layerSVG(sheet, ss, { title: 'all layers' }));
       }
+    }
+    if (root.LMRender3D && root.THREE && root.THREE.GLTFExporter) {
+      try {
+        onStatus && onStatus('Building 3D model…');
+        folder.file('model.glb', await root.LMRender3D.exportGLB(result, s));
+        files.glb = true;
+      } catch (e) { console.warn('3D model export failed', e); }
     }
     folder.file('preview.svg', previewSVG(result, s).replace('<svg ', '<svg width="' + f3(s.W) + 'mm" height="' + f3(s.H) + 'mm" ').replace(/ width="100%" height="100%"/, ''));
     folder.file('00_START_HERE.html', readme(result, s, meta, files));

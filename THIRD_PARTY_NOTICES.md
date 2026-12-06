@@ -7,6 +7,7 @@ LaserMaps bundles the following software and fonts in `vendor/`. Each keeps its 
 | [Leaflet](https://leafletjs.com) | 1.9.4 | BSD 2-Clause | `vendor/licenses/Leaflet-LICENSE.txt` |
 | [Clipper (JavaScript port)](http://www.angusj.com/delphi/clipper.php) by Angus Johnson | 6.4.2 | Boost Software License 1.0 | header of `vendor/clipper.js` |
 | [JSZip](https://stuk.github.io/jszip/) | 3.10.1 | MIT (dual MIT/GPLv3) | `vendor/licenses/JSZip-LICENSE.md` |
+| [three.js](https://threejs.org) (core, OrbitControls, GLTFExporter) | r147 | MIT | `vendor/licenses/three.js-LICENSE.txt` |
 | [opentype.js](https://opentype.js.org) | 1.3.4 | MIT | `vendor/licenses/opentype.js-LICENSE.txt` |
 | [Oswald](https://github.com/googlefonts/OswaldFont) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Oswald.txt` |
 | [Montserrat](https://github.com/JulietaUla/Montserrat) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Montserrat.txt` |
