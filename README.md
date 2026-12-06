@@ -38,8 +38,8 @@ Frame a location on the map, choose a size, shape and number of layers, and maps
 There's no build step, no install and no API keys. You need Python 3 (preinstalled on macOS) and an internet connection.
 
 ```bash
-git clone https://github.com/baynec2/lasermaps.git
-cd lasermaps
+git clone https://github.com/baynec2/mapsrkool.git
+cd mapsrkool
 ./start.command                 # opens http://localhost:8765
 # or: python3 -m http.server 8765  and open http://localhost:8765
 ```
