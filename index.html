@@ -10,8 +10,10 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true"></span>LaserMaps <small>layered street maps for the laser</small></div>
-  <div class="steps-hint">1&nbsp;Frame a place → 2&nbsp;Choose size → 3&nbsp;Set layers → 4&nbsp;Download files</div>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#3b4249"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#d3271f" stroke-width="1.1"/></svg>
+    LaserMaps <small>Layered street maps for laser cutting</small>
+  </div>
 </header>
 
 <div class="app">
@@ -128,7 +130,7 @@
 
     <!-- TITLE -->
     <section>
-      <h2><span class="num">Aa</span>Title on the border <small class="opt">optional</small></h2>
+      <h2><span class="num quiet">Aa</span>Title on the border <small class="opt">optional</small></h2>
       <label class="check"><input type="checkbox" id="labelOn"> Add the place name and coordinates on the border</label>
       <div id="labelFields">
         <label class="field">Title<input id="labelTitle" type="text" maxlength="60"></label>
@@ -166,7 +168,7 @@
 
     <!-- ICONS -->
     <section>
-      <h2><span class="num">★</span>Icons <small class="opt">optional</small></h2>
+      <h2><span class="num quiet">★</span>Icons <small class="opt">optional</small></h2>
       <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b>, then click the spot on the map. Drag icons to move them.</p>
       <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
       <div id="iconList" class="icon-list"></div>
@@ -181,7 +183,7 @@
       <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
       <p class="hint small">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
     </section>
-    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors · Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
+    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
   </aside>
 
   <main class="stage">

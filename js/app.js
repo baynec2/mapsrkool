@@ -44,6 +44,14 @@
   let raw = null;        // { json, bbox, cats: Set }
   let result = null;     // build output
   let built = null;      // settings snapshot used for result
+  // UI headings use the same Oswald the titles are engraved in (bundled, no network)
+  try {
+    if (window.FontFace && window.LMFontData && LMFontData.oswald) {
+      const bin = atob(LMFontData.oswald), buf = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+      new FontFace('LM Oswald', buf.buffer, { weight: '400 700' }).load().then((f) => document.fonts.add(f)).catch(() => {});
+    }
+  } catch (e) { /* fall back to system fonts */ }
   let previewMode = 'stack';
   let viewer = null; // 3D viewer, created on first use
   let place = st.place || '';
@@ -94,9 +102,9 @@
     const sp = shapePath(r);
     const inner = frameOverlay(r);
     svg.innerHTML =
-      `<path d="M0,0H${size.x}V${size.y}H0Z ${sp}" fill="rgba(43,33,24,.45)" fill-rule="evenodd"/>` +
+      `<path d="M0,0H${size.x}V${size.y}H0Z ${sp}" fill="rgba(30,34,38,.42)" fill-rule="evenodd"/>` +
       (st.shape !== 'rect' ? `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-dasharray="2 4"/>` : '') +
-      `<path d="${sp}" fill="none" stroke="#2b2118" stroke-width="3"/><path d="${sp}" fill="none" stroke="#fff" stroke-width="1.2"/>` + inner;
+      `<path d="${sp}" fill="none" stroke="#1e2226" stroke-width="3"/><path d="${sp}" fill="none" stroke="#fff" stroke-width="1.2"/>` + inner;
     const lab = $('frameLabel');
     lab.style.left = r.x + r.w / 2 + 'px';
     lab.style.top = r.y + 'px';
@@ -123,7 +131,7 @@
       const frame = LMBuild.makeFrame(s), inner = LMBuild.innerFrame(s, frame);
       const rim = inner === frame ? [] : LMGeom.difference(frame, inner);
       const text = s.label.on ? LMText.geometry(s).paths : [];
-      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#b5521b" stroke-width="1" stroke-dasharray="4 4" opacity=".8"/>` : '') +
+      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#2c57c9" stroke-width="1.2" stroke-dasharray="4 4" opacity=".9"/>` : '') +
         (text.length ? `<path d="${d(text)}" fill="#3b2412" fill-rule="nonzero"/>` : '');
     } catch (e) { console.warn(e); ovSvg = ''; }
     ovKey = key;
@@ -683,7 +691,7 @@
         }
         viewer.setModel(result, built);
         viewer.setVisible(true);
-        $('legend').innerHTML = `Drag to orbit · scroll to zoom · right-drag (or two-finger drag) to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${(built.thickness * result.layers.length).toFixed(1)} mm.`;
+        $('legend').innerHTML = `Drag to orbit, scroll to zoom, right-drag to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${(built.thickness * result.layers.length).toFixed(1)} mm.`;
       } catch (e) {
         console.error(e);
         $('legend').textContent = '3D view is not available in this browser (WebGL is turned off or unsupported).';

@@ -131,7 +131,7 @@
     const THREE = T();
     if (!THREE) throw new Error('3D library failed to load.');
     colorSetup();
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.NoToneMapping; // keep material colours true to the swatches
@@ -140,7 +140,7 @@
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#3a2f27');
+    scene.background = null; // transparent: the honeycomb laser bed shows through
     const camera = new THREE.PerspectiveCamera(32, 1, 1, 20000);
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -155,7 +155,7 @@
     sun.shadow.bias = -0.0004;
     sun.shadow.normalBias = 0.4;
     scene.add(sun, sun.target);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.35 }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.5 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
