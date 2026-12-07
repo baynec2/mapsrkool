@@ -10,7 +10,7 @@
   const st = {
     W: 304.8, H: 304.8, units: 'in', shape: 'rect', border: 6, bed: '813x508',
     layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
-    style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
+    style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', subMode: 'auto', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
     mode: 'laser', print: null,
     cats: {}, icons: [], depth: { method: 'balanced', custom: '' }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
   };
@@ -38,6 +38,8 @@
     if ((st.layers || 3) === 1) st.materials = ['birch'];
   }
   st.label = Object.assign({ on: true, title: '', sub: '', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true }, saved.label || {});
+  // Second line: 'auto' (coordinates), 'custom' (your text) or 'none'. Older saves only had showSub + sub.
+  if (!['auto', 'custom', 'none'].includes(st.label.subMode)) st.label.subMode = st.label.showSub === false ? 'none' : (st.label.sub || '').trim() ? 'custom' : 'auto';
   if (migrateToLattice || !Object.keys(st.cats).length || CATS.some((c) => !st.cats[c.key])) resetModes();
   if (migrateToLattice) for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
   // 3D-print settings (merged over the defaults so new options appear for old saves)
@@ -162,9 +164,9 @@
     const sp = shapePath(r);
     const inner = frameOverlay(r);
     svg.innerHTML =
-      `<path d="M0,0H${size.x}V${size.y}H0Z ${sp}" fill="rgba(30,34,38,.42)" fill-rule="evenodd"/>` +
+      `<path d="M0,0H${size.x}V${size.y}H0Z ${sp}" fill="rgba(7,18,29,.5)" fill-rule="evenodd"/>` +
       (st.shape !== 'rect' ? `<rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-dasharray="2 4"/>` : '') +
-      `<path d="${sp}" fill="none" stroke="#1e2226" stroke-width="3"/><path d="${sp}" fill="none" stroke="#fff" stroke-width="1.2"/>` + inner;
+      `<path d="${sp}" fill="none" stroke="#07121d" stroke-width="3"/><path d="${sp}" fill="none" stroke="#fff" stroke-width="1.2"/>` + inner;
     const lab = $('frameLabel');
     lab.style.left = r.x + r.w / 2 + 'px';
     lab.style.top = r.y + 'px';
@@ -178,7 +180,8 @@
     const c = center || ovCenter || [st.view.lat, st.view.lng];
     return Object.assign({}, st.label, {
       title: st.label.title.trim() || place || '',
-      sub: st.label.sub.trim() || LMText.formatCoords(c[0], c[1]),
+      showSub: st.label.subMode !== 'none',
+      sub: st.label.subMode === 'custom' ? st.label.sub.trim() : st.label.subMode === 'auto' ? LMText.formatCoords(c[0], c[1]) : '',
     });
   }
   function frameOverlay(r) {
@@ -191,7 +194,7 @@
       const frame = LMBuild.makeFrame(s), inner = LMBuild.innerFrame(s, frame);
       const rim = inner === frame ? [] : LMGeom.difference(frame, inner);
       const text = s.label.on ? LMText.geometry(s).paths : [];
-      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#2c57c9" stroke-width="1.2" stroke-dasharray="4 4" opacity=".9"/>` : '') +
+      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#36b6d1" stroke-width="1.2" stroke-dasharray="4 4" opacity=".9"/>` : '') +
         (text.length ? `<path d="${d(text)}" fill="#3b2412" fill-rule="nonzero"/>` : '');
     } catch (e) { console.warn(e); ovSvg = ''; }
     ovKey = key;
@@ -210,12 +213,12 @@
     $('areaReadout').innerHTML =
       `Area: <b>${a.wKm} × ${a.hKm} km</b> (${a.km2.toFixed(1)} km²)<br>` +
       `Scale ≈ 1 : ${a.scale.toLocaleString()} · centre ${a.center[0].toFixed(4)}, ${a.center[1].toFixed(4)}` +
-      (a.km2 > 40 ? `<br><span style="color:#8a5a00">Large area — downloading may be slow and streets will be very fine.</span>` : '');
+      (a.km2 > 40 ? `<br><span style="color:var(--score)">Large area — downloading may be slow and streets will be very fine.</span>` : '');
     markStale();
   }
   map.on('move zoom resize', drawFrame);
   map.on('moveend', () => {
-    if (st.label.on && !st.label.sub.trim()) { ovCenter = areaInfo().center; drawFrame(); }
+    if (st.label.on && st.label.subMode === 'auto') { ovCenter = areaInfo().center; drawFrame(); renderLabelUI(); }
     const c = map.getCenter();
     st.view = { lat: c.lat, lng: c.lng, z: map.getZoom() };
     save();
@@ -483,11 +486,13 @@
     $('labelFields').hidden = !L.on;
     $('labelTitle').value = L.title;
     $('labelTitle').placeholder = place ? `${place} (from your search)` : 'Place name';
-    $('labelShowSub').checked = L.showSub;
+    $('labelSubMode').value = L.subMode;
     $('labelSub').value = L.sub;
-    $('labelSub').disabled = !L.showSub;
+    $('labelSub').hidden = L.subMode !== 'custom';
     const c = ovCenter || areaInfo().center;
-    $('labelSub').placeholder = LMText.formatCoords(c[0], c[1]) + ' (auto)';
+    $('labelSub').placeholder = 'e.g. ' + LMText.formatCoords(c[0], c[1]);
+    $('labelSubAuto').textContent = 'Shows ' + LMText.formatCoords(c[0], c[1]) + ' — updates as you move the map.';
+    $('labelSubAuto').hidden = L.subMode !== 'auto';
     $('labelPos').value = L.pos;
     $('labelFont').value = L.font;
     $('labelSize').value = L.size;
@@ -498,7 +503,12 @@
   const labelChanged = () => { renderLabelUI(); changed(); };
   $('labelOn').addEventListener('change', () => { st.label.on = $('labelOn').checked; labelChanged(); });
   $('labelTitle').addEventListener('input', () => { st.label.title = $('labelTitle').value; changed(); });
-  $('labelShowSub').addEventListener('change', () => { st.label.showSub = $('labelShowSub').checked; labelChanged(); });
+  $('labelSubMode').addEventListener('change', () => {
+    st.label.subMode = $('labelSubMode').value;
+    st.label.showSub = st.label.subMode !== 'none';
+    labelChanged();
+    if (st.label.subMode === 'custom') $('labelSub').focus();
+  });
   $('labelSub').addEventListener('input', () => { st.label.sub = $('labelSub').value; changed(); });
   $('labelPos').addEventListener('change', () => { st.label.pos = $('labelPos').value; labelChanged(); });
   $('labelFont').addEventListener('change', () => { st.label.font = $('labelFont').value; labelChanged(); });

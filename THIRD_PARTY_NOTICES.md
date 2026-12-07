@@ -12,6 +12,12 @@ mapsrkool bundles the following software and fonts in `vendor/`. Each keeps its 
 | [Oswald](https://github.com/googlefonts/OswaldFont) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Oswald.txt` |
 | [Montserrat](https://github.com/JulietaUla/Montserrat) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Montserrat.txt` |
 | [Playfair Display](https://github.com/clauseggers/Playfair) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-PlayfairDisplay.txt` |
+| [Bebas Neue](https://github.com/dharmatype/Bebas-Neue) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-BebasNeue.txt` |
+| [Cinzel](https://github.com/NDISCOVER/Cinzel) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Cinzel.txt` |
+| [Libre Baskerville](https://github.com/impallari/Libre-Baskerville) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-LibreBaskerville.txt` |
+| [Alfa Slab One](https://github.com/jmsole/alfa-slab) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-AlfaSlabOne.txt` |
+| [Pacifico](https://github.com/googlefonts/Pacifico) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Pacifico.txt` |
+| [Space Mono](https://github.com/googlefonts/spacemono) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-SpaceMono.txt` |
 
 The fonts are embedded (base64 WOFF) in `vendor/fonts/fonts.js`.
 

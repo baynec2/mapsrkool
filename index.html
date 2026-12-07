@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>mapsrkool — layered wooden street maps for laser cutting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..600&family=Manrope:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23d9b07a%22/%3E%3Cpath d=%22M0 5h16M0 11h16M5 0v16M11 0v16%22 stroke=%22%232b2118%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
@@ -11,7 +14,7 @@
 <body>
 <header class="top">
   <div class="brand">
-    <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#3b4249"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#d3271f" stroke-width="1.1"/></svg>
+    <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#36b6d1" stroke-width="1.1"/></svg>
     mapsrkool <small id="tagline">Layered street maps for laser cutting</small>
   </div>
   <div class="seg mode-seg" id="mode" role="radiogroup" aria-label="What are you making?">
@@ -159,8 +162,15 @@
       <label class="check"><input type="checkbox" id="labelOn"> Add the place name and coordinates on the border</label>
       <div id="labelFields">
         <label class="field">Title<input id="labelTitle" type="text" maxlength="60"></label>
-        <label class="check"><input type="checkbox" id="labelShowSub"> Second line</label>
+        <label class="field">Second line
+          <select id="labelSubMode">
+            <option value="auto">Coordinates (automatic)</option>
+            <option value="custom">Custom text</option>
+            <option value="none">None</option>
+          </select>
+        </label>
         <input id="labelSub" type="text" maxlength="80" aria-label="second line text">
+        <p class="hint small" id="labelSubAuto"></p>
         <div class="row2">
           <label class="field">Position
             <select id="labelPos">
@@ -174,6 +184,12 @@
               <option value="oswald">Oswald (condensed)</option>
               <option value="montserrat">Montserrat (geometric)</option>
               <option value="playfair">Playfair (serif)</option>
+              <option value="bebas">Bebas Neue (tall caps)</option>
+              <option value="cinzel">Cinzel (Roman capitals)</option>
+              <option value="baskerville">Baskerville (classic serif)</option>
+              <option value="alfaslab">Alfa Slab (heavy slab)</option>
+              <option value="pacifico">Pacifico (script)</option>
+              <option value="spacemono">Space Mono (typewriter)</option>
             </select>
           </label>
         </div>

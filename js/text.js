@@ -13,7 +13,15 @@
 (function (root) {
   'use strict';
   const G = root.LMGeom;
-  const FONTS = { oswald: 'Oswald', montserrat: 'Montserrat', playfair: 'Playfair Display' };
+  const FONTS = {
+    oswald: 'Oswald', montserrat: 'Montserrat', playfair: 'Playfair Display',
+    bebas: 'Bebas Neue',
+    cinzel: 'Cinzel',
+    baskerville: 'Libre Baskerville',
+    alfaslab: 'Alfa Slab One',
+    pacifico: 'Pacifico',
+    spacemono: 'Space Mono',
+  };
   const cache = {};
 
   function getFont(key) {
