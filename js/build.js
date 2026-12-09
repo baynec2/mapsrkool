@@ -242,12 +242,23 @@
       const cut = boards[k].concat(pins);
       layers.push({ n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]) });
     }
+    // 3D-printed backer: layer 1 becomes a coloured plate instead of a board
+    let base = null;
+    if (lattice && N >= 2 && s.printBase && s.printBase.on && root.LMPrintBase && root.LMPrint) {
+      onStatus && onStatus('Shaping the printed base…');
+      base = root.LMPrintBase.build({
+        s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engrave,
+        textPaths: text.paths, depthGrid: data.depthGrid || null, pins,
+      });
+      warnings.push(...base.warnings);
+      Object.assign(layers[0], { printed: true, engrave: [], score: [], outline: [], cut: [] });
+    }
     const empty = lattice ? [] : layers.filter((l) => l.n > 1 && l.board.length <= 1 && s.border <= 0);
     if (!lattice && N > 1 && !Object.keys(geom).some((c) => depthOf(c) !== null) && !(s.icons || []).some((i) => i.mode !== 'engrave')) {
       warnings.push('No feature is set to cut through any layer, so the upper layers are plain blanks. Assign at least one feature to a layer depth.');
     }
     if (empty.length) warnings.push('Some layers ended up with almost nothing cut out.');
-    return { frame, inner, layers, warnings, geom, depthInfo };
+    return { frame, inner, layers, warnings, geom, depthInfo, base };
   }
 
   /**

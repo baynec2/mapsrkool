@@ -79,10 +79,29 @@
     const t = s.thickness || 3;
     const group = new THREE.Group();
     group.userData.layers = [];
+    const base = result.base;
+    // with a printed base, the wood sits on its seat rather than on a full board
+    const z0 = (k) => (base ? (k === 1 ? 0 : base.z.seat + (k - 2) * t) : (k - 1) * t);
+    group.userData.top = base ? base.z.seat + (result.layers.length - 1) * t : result.layers.length * t;
     for (const l of result.layers) {
       const k = l.n;
       const lg = new THREE.Group();
-      lg.position.z = (k - 1) * t;
+      lg.position.z = z0(k);
+      if (l.printed && base) {
+        for (const tile of base.tiles) for (const p of tile.parts) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.BufferAttribute(p.mesh.pos, 3));
+          g.setIndex(new THREE.BufferAttribute(p.mesh.idx, 1));
+          g.computeVertexNormals();
+          const me = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85, metalness: 0, flatShading: true }));
+          me.castShadow = me.receiveShadow = true;
+          me.name = `Printed base ${tile.n} ${p.name}`;
+          lg.add(me);
+        }
+        group.add(lg);
+        group.userData.layers.push({ k, z0: z0(k), group: lg, mesh: null, mats: null });
+        continue;
+      }
       const mats = layerMaterials((s.materials || [])[k - 1]);
       const geo = new THREE.ExtrudeGeometry(shapesFrom(l.board), { depth: t, bevelEnabled: false, curveSegments: 4 });
       const mesh = new THREE.Mesh(geo, [mats.face, mats.side]);
@@ -115,7 +134,7 @@
         lg.add(ln);
       }
       group.add(lg);
-      group.userData.layers.push({ k, group: lg, mesh, mats });
+      group.userData.layers.push({ k, z0: z0(k), group: lg, mesh, mats });
     }
     return group;
   }
@@ -178,8 +197,8 @@
 
     function applyExplode() {
       if (!model) return;
-      for (const L of model.userData.layers) L.group.position.z = (L.k - 1) * (dims.t + explode);
-      const top = dims.N * dims.t + (dims.N - 1) * explode;
+      for (const L of model.userData.layers) L.group.position.z = (L.z0 != null ? L.z0 : (L.k - 1) * dims.t) + (L.k - 1) * explode;
+      const top = (model.userData.top || dims.N * dims.t) + (dims.N - 1) * explode;
       controls.target.set(0, top / 2, 0);
     }
     function frameLight() {
@@ -251,6 +270,7 @@
     function setMaterials(materials) {
       if (!model) return;
       for (const L of model.userData.layers) {
+        if (!L.mesh) continue; // printed base keeps its own colours
         const mats = layerMaterials((materials || [])[L.k - 1]);
         L.mesh.material = [mats.face, mats.side];
         L.mats = mats;
@@ -268,6 +288,7 @@
     }
     return {
       setModel,
+      invalidate() { modelKey = null; },
       setParts,
       setPartColor,
       setMaterials,

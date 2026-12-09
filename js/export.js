@@ -76,6 +76,15 @@
       `<feComposite in="t" in2="SourceAlpha" operator="in" result="g"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode in="g"/></feMerge></filter></defs>`);
     const mat = (k) => MATERIALS[(s.materials || [])[k - 1]] || MATERIALS.birch;
     for (const l of show) {
+      if (l.printed && result.base) { // coloured printed plate
+        const b = result.base;
+        out.push(`<path d="${svgPathData(b.under, H, true)}" fill="${b.colors.land}" fill-rule="evenodd"/>`);
+        for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons']) {
+          const r = b.regions[key];
+          if (r && r.length) out.push(`<path d="${svgPathData(r, H, true)}" fill="${b.colors[key]}" fill-rule="evenodd"/>`);
+        }
+        continue;
+      }
       const d = svgPathData(l.board, H, true);
       const grain = o.grain !== false && mat(l.n).wood ? ' filter="url(#lm-grain)"' : '';
       out.push(`<g${l.n > 1 && !o.only ? ' filter="url(#lm-sh)"' : ''}><path d="${d}" fill="${col(l.n)}" fill-rule="evenodd"${grain}/></g>`);
@@ -233,9 +242,10 @@
   /** "At a glance" rows: material per layer + a shopping list. */
   function materialRows(s, N) {
     const per = [];
-    for (let k = N; k >= 1; k--) per.push(`Layer ${k}: <b>${matOf(s, k).name}</b>`);
+    const printed = !!s.printBase;
+    for (let k = N; k >= 1; k--) per.push(`Layer ${k}: <b>${k === 1 && printed ? '3D-printed in colour' : matOf(s, k).name}</b>`);
     const counts = new Map();
-    for (let k = 1; k <= N; k++) { const b = matOf(s, k).buy; counts.set(b, (counts.get(b) || 0) + 1); }
+    for (let k = printed ? 2 : 1; k <= N; k++) { const b = matOf(s, k).buy; counts.set(b, (counts.get(b) || 0) + 1); }
     const shop = [...counts].map(([b, n]) => `${n} × ${b}`).join(', ');
     const minIn = `${(s.W / 25.4).toFixed(2)}″ × ${(s.H / 25.4).toFixed(2)}″`;
     return `<tr><th>Materials</th><td>${per.join('<br>')}</td></tr>` +
@@ -243,16 +253,40 @@
   }
   function paintSteps(s, N) {
     const painted = [];
-    for (let k = 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
+    for (let k = s.printBase ? 2 : 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
     if (!painted.length) return '';
     return `<li>Paint ${painted.join(', ')} after cutting and before gluing. Spray paint gives the smoothest finish; let it dry fully.</li>`;
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const inch = (mm) => (mm / 25.4).toFixed(2) + '"';
 
+  /** Instructions for the 3D-printed base. */
+  function printSection(base, s, files) {
+    const nT = base.tiles.length, z = base.z, P = base.settings;
+    const names = { land: 'Land & plate', water: 'Water', parks: 'Parks', buildings: 'Buildings', streets: 'Streets on the base', title: 'Title', icons: 'Icons' };
+    const used = [...new Set(base.tiles.flatMap((t) => t.parts.map((p) => p.key)))];
+    const colourRows = used.map((k) => `<tr><td><span class="sw" style="background:${base.colors[k]}"></span>${names[k]}</td><td>${k === 'land' ? 'Most of the plate, and everything below the coloured top' : 'Top ' + f3(z.skin) + ' mm'}</td></tr>`).join('');
+    const tileRows = (files.base || []).map(({ tile, mf }) => `<tr><td><b>${tile.n}</b></td><td><code>${mf}</code></td><td>${f3(tile.bbox.x1 - tile.bbox.x0)} × ${f3(tile.bbox.y1 - tile.bbox.y0)} mm${nT > 1 ? `, column ${tile.col}, row ${tile.row} (from the bottom left)` : ''}</td></tr>`).join('');
+    return `<h2>Printing the base</h2>
+<p>Layer 1 is 3D-printed in colour instead of cut. The colours show through the gaps between the wooden streets. The city blocks stand ${f3(z.recess)} mm above the flat seat the wood rests on, so the lattice drops into place${base.regions.water && P.water !== 'level' ? `, and the water sits lower than the streets${base.depthInfo ? `, deeper where the real sea floor is deeper (down to ${Math.round(base.depthInfo.max)} m)` : ''}` : ''}.</p>
+<table><tr><th>Tile</th><th>File</th><th>Size</th></tr>${tileRows}</table>
+${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} tiles. The joins follow the streets: ${Math.round(base.hidden * 100)}% of their length is hidden under the wood. <code>print/base-layout.svg</code> shows where each tile goes.</p><div class="preview"><img src="print/base-layout.svg" style="width:100%" alt="layout of the base tiles"></div>` : ''}
+<table><tr><th>Colour</th><th>Where</th></tr>${colourRows}</table>
+<ol>
+<li>Open ${nT > 1 ? 'each tile’s' : 'the'} <code>.3mf</code> in Bambu Studio, OrcaSlicer or PrusaSlicer. It loads as one object with a part per colour.</li>
+<li>Expand the object in the object list and give each part its AMS filament. Leave the parts where they are, and don't use “Split to objects”.</li>
+<li>Print with <b>0.2 mm layers</b>: every height in the model is a multiple of 0.2 mm, so the colours change cleanly. Use 2–3 walls and 15% infill; no supports are needed.</li>
+<li>Filament only changes in the top ${f3(z.top - Math.min(z.seat, z.waterLow == null ? z.seat : z.waterLow) + z.skin)} mm, so purge waste stays low. Matte filament looks best next to wood.</li>
+</ol>
+<p class="note">Plate: ${f3(z.top)} mm thick at the blocks, ${f3(z.seat)} mm under the wood. Clearance around the wood: ${f3(P.clearance)} mm per side. If the lattice is too tight, raise the clearance in mapsrkool and print again.</p>`;
+  }
+
   function readme(result, s, meta, files) {
     const N = result.layers.length;
+    const base = result.base;
+    const first = base ? 2 : 1; // first laser-cut layer
     const rows = result.layers.map((l) => {
+      if (l.printed && base) return `<tr><td><b>1</b></td><td><code>print/</code></td><td>3D-printed base in colour${base.tiles.length > 1 ? `, in ${base.tiles.length} tiles` : ''}. See <i>Printing the base</i> below.</td><td>3D print</td></tr>`;
       const name = layerName(l.n, N);
       const ops = [];
       if (l.engrave.length) ops.push('<span class="k">Engrave</span>');
@@ -282,7 +316,7 @@
         : mode === 'engrave' ? 'Engraved on the surface' : `Cut away down to layer ${Math.min(mode, N - 1)}`;
       return `<tr><td>Icon ${esc(lab)} (${ic.size} mm) at ${(+ic.lat).toFixed(5)}, ${(+ic.lng).toFixed(5)}</td><td>${how}</td></tr>`;
     }).join('');
-    const totalT = (s.thickness * N).toFixed(1);
+    const totalT = (s.thickness * N - (base ? s.thickness - base.z.seat : 0)).toFixed(1);
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>mapsrkool — ${esc(meta.place || 'map')} — start here</title>
 <style>
 body{font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#222}
@@ -301,7 +335,7 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 <table>
 <tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : 'rectangle'}</td></tr>
 <tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : 'Layered city blocks — streets and water are cut away'}</td></tr>
-<tr><th>Layers</th><td>${N} board${N > 1 ? 's' : ''} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>
+<tr><th>Layers</th><td>${base ? `A 3D-printed base plus ${N - 1} board${N > 2 ? 's' : ''}` : `${N} board${N > 1 ? 's' : ''}`} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>
 ${materialRows(s, N)}
 <tr><th>Area shown</th><td>${esc(meta.areaText || '')}<br><small>Centre ${esc(meta.center || '')}</small></td></tr>
 ${s.label && s.label.on && (s.label.title || (s.label.showSub && s.label.sub)) ? `<tr><th>Title</th><td>“${esc(s.label.title)}”${s.label.showSub && s.label.sub ? ` / “${esc(s.label.sub)}”` : ''} — ${s.label.mode === 'cut' && N >= 2 ? 'cut out of the upper layers so the bottom layer shows through the letters (keep the loose centres of letters like O and A and glue them back in place)' : 'engraved on the top layer'}</td></tr>` : ''}
@@ -312,7 +346,7 @@ ${s.border > 0 ? `<tr><th>Border</th><td>${s.border} mm solid rim on every layer
 <h2>The files</h2>
 <p>Each board is one file. <b>Use the PDF files</b> (folder <code>pdf/</code>) — they import cleanly into the Epilog Software Suite. The <code>svg/</code> folder has identical copies if you prefer SVG (or want to edit in Inkscape/Illustrator). Every file is already at its real, final size: <b>do not scale it when importing.</b></p>
 <table><tr><th>#</th><th>File</th><th>What it is</th><th>Laser operations (in order)</th></tr>${rows}</table>
-${files.sheet ? `<p><b>Bonus:</b> <code>${files.sheet}</code> puts all ${N} layers side by side on one ${f3(files.sheetW)} × ${f3(files.sheetH)} mm sheet, if you'd rather cut everything from one board in a single job.</p>` : ''}
+${files.sheet ? `<p><b>Bonus:</b> <code>${files.sheet}</code> puts all ${files.sheetN || N} ${result.base ? 'wooden ' : ''}layers side by side on one ${f3(files.sheetW)} × ${f3(files.sheetH)} mm sheet, if you'd rather cut everything from one board in a single job.</p>` : ''}
 
 ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D model of the finished piece, in your chosen woods and colours. Open it in any 3D viewer: drag it onto <a href="https://3dviewer.net">3dviewer.net</a>, use Windows 3D Viewer, or import it into Blender. It's handy for showing someone the design before you cut.</p>` : ''}
 
@@ -326,8 +360,8 @@ ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D mode
 
 <h2>Cutting it on an Epilog Fusion Pro (Epilog Software Suite)</h2>
 <ol>
-<li>Put the board for <b>layer 1</b> on the bed (${s.thickness} mm material). Home/auto-focus as usual.</li>
-<li>In the <b>Epilog Software Suite</b>, choose <b>Import</b> (or drag the file onto the workspace) and pick <code>pdf/${layerName(1, N)}.pdf</code>. Keep it at 100% — the artwork is already ${f3(s.W)} × ${f3(s.H)} mm.</li>
+<li>Put the board for <b>layer ${first}</b> on the bed (${s.thickness} mm material). Home/auto-focus as usual.</li>
+<li>In the <b>Epilog Software Suite</b>, choose <b>Import</b> (or drag the file onto the workspace) and pick <code>pdf/${layerName(first, N)}.pdf</code>. Keep it at 100% — the artwork is already ${f3(s.W)} × ${f3(s.H)} mm.</li>
 <li>Set <b>Split by: Color</b>. You will get up to three processes:
   <ul>
   <li><b>Black → Engrave</b> (raster). Use your usual engrave preset for this wood.</li>
@@ -341,10 +375,11 @@ ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D mode
 <div class="note"><b>Using Illustrator, CorelDRAW or Inkscape + the Epilog print driver instead?</b> Open the PDF (or SVG), check the document is ${f3(s.W)} × ${f3(s.H)} mm, then Print → Epilog Engraver. In the Epilog Dashboard choose job type <b>Combined</b>, and use <b>Color Mapping</b> to assign red = cut, blue = light vector, black = engrave. The lines are 0.001″ hairlines, which the driver treats as vectors.</div>
 <div class="note"><b>Speeds/power:</b> start from Epilog's recommended settings for your wattage and wood, and do a small test cut first. Thin pieces (narrow city blocks) can char easily — a little extra speed with air assist on helps.</div>
 
+${base ? printSection(base, s, files) : ''}
 <h2>Assembly</h2>
 <ol>
-${paintSteps(s, N)}<li>${s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
-${N > 1 ? `<li>Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}. ${s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
+${paintSteps(s, N)}<li>${base ? `Lay the printed base flat${base.tiles.length > 1 ? ', with its tiles side by side in the numbered order shown in <code>print/base-layout.svg</code>' : ''}. The raised blocks show exactly where the lattice goes.` : s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
+${N > 1 ? `<li>${base ? `Drop layer 2 onto the base so the raised blocks poke up through its gaps. Glue it down with a few dots of CA glue or a thin layer of wood glue on the base.${base.tiles.length > 1 ? ' The wood bridges the tile joins and holds the tiles together.' : ''}` : `Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.`} ${base ? '' : s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
 <li>Continue up to layer ${N}. Press under a flat weight while it dries.</li>` : ''}
 ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>The four ${s.pins.d} mm holes in the corners line up through every layer — push dowels or toothpicks through them while gluing to keep everything registered.</li>` : ''}
 <li>Optional: stain or paint individual layers <i>before</i> gluing (e.g. blue water on layer 1).</li>
@@ -363,22 +398,29 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
     const folder = zip.folder(meta.slug || 'mapsrkool');
     const files = {};
     for (const l of result.layers) {
+      if (l.printed) continue;
       onStatus && onStatus(`Writing layer ${l.n} files…`);
       const name = layerName(l.n, N);
       const title = `${meta.place || 'mapsrkool'} - layer ${l.n} of ${N}`;
       folder.file(`pdf/${name}.pdf`, await layerPDF(l, s, title));
       folder.file(`svg/${name}.svg`, layerSVG(l, s, { title: esc(title) }));
     }
-    if (N > 1 && s.bed) {
-      const lay = sheetLayout(s, N, s.bed);
+    const cutLayers = result.layers.filter((l) => !l.printed);
+    const NC = cutLayers.length;
+    if (NC > 1 && s.bed) {
+      const lay = sheetLayout(s, NC, s.bed);
       if (lay) {
-        const sheet = sheetLayers(result, s, lay);
+        const sheet = sheetLayers({ layers: cutLayers }, s, lay);
         const ss = Object.assign({}, s, { W: lay.w, H: lay.h });
-        files.sheet = `pdf/All-${N}-layers_one-sheet.pdf`;
-        files.sheetW = lay.w; files.sheetH = lay.h;
+        files.sheet = `pdf/All-${NC}-layers_one-sheet.pdf`;
+        files.sheetW = lay.w; files.sheetH = lay.h; files.sheetN = NC;
         folder.file(files.sheet, await layerPDF(sheet, ss, `${meta.place || 'mapsrkool'} - all layers`));
-        folder.file(`svg/All-${N}-layers_one-sheet.svg`, layerSVG(sheet, ss, { title: 'all layers' }));
+        folder.file(`svg/All-${NC}-layers_one-sheet.svg`, layerSVG(sheet, ss, { title: 'all layers' }));
       }
+    }
+    if (result.base && root.LMPrintBase) {
+      files.base = await root.LMPrintBase.addToZip(folder, result.base, meta, onStatus);
+      folder.file('print/base-layout.svg', root.LMPrintBase.previewSVG(result.base, s).replace('<svg ', '<svg width="' + f3(s.W) + 'mm" height="' + f3(s.H) + 'mm" ').replace(/ width="100%" height="100%"/, ''));
     }
     if (root.LMRender3D && root.THREE && root.THREE.GLTFExporter) {
       try {

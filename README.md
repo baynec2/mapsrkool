@@ -24,6 +24,7 @@ Frame a location on the map, choose a size, shape and number of layers, and maps
 - **Per-layer materials.** Choose birch, maple, cherry, walnut, or a painted colour for each layer, or a preset scheme such as *Birch on walnut* or *Walnut on white*. The preview shows it, and the instructions include a shopping list.
 - **Interactive 3D view.** Orbit and zoom around the finished piece in its real woods, with real layer heights and shadows. *Explode layers* pulls them apart to show how they stack, and *Save image* exports a PNG. The ZIP also includes `model.glb`, a real-size 3D model anyone can open in a 3D viewer.
 - **3D print mode.** Switch the header to *3D print* to make a printable model instead: real terrain (with adjustable hill height), every building at its OpenStreetMap height, and raised roads, water, parks, rail, title and icons. You get a multi-colour **3MF** with one part per feature (ready for an AMS/MMU in Bambu Studio, OrcaSlicer or PrusaSlicer), a single-colour STL, and separate STLs. Every part is a watertight mesh, and parts never overlap, so each colour stays clean.
+- **3D-printed colour backer (lattice style).** Tick *3D-print the backer* to print layer 1 in colour on an AMS instead of cutting it: land, water, parks, buildings, title and icons each get their own filament and show through the gaps between the wooden streets. The city blocks stand slightly proud so the lattice drops into place, water can sink below the streets (flat, or following the real sea floor), and a plate bigger than your bed is split into tiles along seams that run under the wood. You get one multi-part 3MF per tile, STLs, and a tile layout sheet.
 - **Water depth.** Sea-floor depth turns the water into stepped depth bands (layered blocks style).
 - **Title on the border.** The place name and coordinates, engraved or cut out; curved along the rim on circles.
 - **Icons.** Drop hearts, stars, pins, houses and more at specific spots: solid, cut in, or engraved.
@@ -81,6 +82,7 @@ In the Epilog Software Suite: **Import** the PDF at 100%, set **Split by: Color*
 | `js/icons.js` | Icon shapes |
 | `js/render3d.js` | three.js 3D preview (extruded layers, wood textures, explode view) and GLB export |
 | `js/print.js` | 3D-print model: terrain base, draped feature parts, buildings, STL/3MF writers |
+| `js/printbase.js` | Printed colour backer for the lattice: seat/blocks/water heights, colour regions, tiling along hidden seams |
 | `js/export.js` | PDF and SVG writers, stacked preview, instruction sheet, ZIP |
 | `js/app.js` | User interface (Leaflet map, controls, live frame overlay) |
 

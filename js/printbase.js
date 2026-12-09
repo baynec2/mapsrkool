@@ -1,0 +1,393 @@
+/*
+ * printbase.js — a 3D-printed, multi-colour backer for the street lattice.
+ *
+ * In lattice style, layer 1 is a plain board that shows through the gaps
+ * between the wooden streets. This swaps it for a printed plate:
+ *
+ *   - Under the wood (layer 2's footprint plus a little clearance) the plate
+ *     is a flat "seat" the lattice rests on.
+ *   - The open city blocks rise `recess` mm above the seat, into the gaps of
+ *     the lattice, so the wood drops into place and can't slide.
+ *   - Water can instead sink below the seat: flat, or following the real
+ *     sea floor (deeper water lower).
+ *   - Each visible area gets its own colour (land, water, parks, buildings,
+ *     streets left on the base, the title, icons). Colour is only a skin on
+ *     top; everything below it is land colour, so an AMS only swaps filament
+ *     in the top few layers.
+ *   - If the plate is bigger than the printer's bed it is split into tiles
+ *     along seams that run under the wood wherever possible, so the joins
+ *     are hidden.
+ *
+ * Units: mm, z up, z = 0 is the print bed.
+ */
+(function (root) {
+  'use strict';
+  const G = root.LMGeom;
+
+  const DEFAULTS = {
+    on: false,
+    top: 3.2,        // height of the raised blocks (total plate thickness on land)
+    recess: 0.4,     // blocks stand this much above the seat
+    clearance: 0.2,  // gap between the wood and the blocks, per side
+    skin: 0.6,       // thickness of the coloured top skin
+    water: 'bathy',  // 'bathy' (follows sea-floor depth) | 'flat' (sunk) | 'level' (just coloured)
+    waterMin: 0.6,   // shallowest water sits this far below the seat
+    waterMax: 1.6,   // deepest water sits this far below the seat
+    printer: '256x256',
+    colors: { land: '#e9e4d8', water: '#3f78b0', parks: '#6c9a4b', buildings: '#b9b2a3', streets: '#f4f1ea', title: '#1f2a36', icons: '#d3271f' },
+  };
+  const PARTS = [
+    { key: 'land', name: 'Land & plate' },
+    { key: 'water', name: 'Water' },
+    { key: 'parks', name: 'Parks' },
+    { key: 'buildings', name: 'Buildings' },
+    { key: 'streets', name: 'Streets on the base' },
+    { key: 'title', name: 'Title' },
+    { key: 'icons', name: 'Icons' },
+  ];
+  const STREET_CATS = ['roads_major', 'roads_minor', 'roads_service', 'paths', 'rail'];
+
+  // ---------- rasterising (for seam finding) ----------
+  /** Mark grid cells whose centres are inside `paths` (even-odd). Cells: x0 + (i+0.5)*cell, y0 + (j+0.5)*cell. */
+  function raster(paths, x0, y0, nx, ny, cell) {
+    const out = new Uint8Array(nx * ny);
+    const rows = Array.from({ length: ny }, () => []);
+    const S = G.SCALE;
+    for (const p of paths) {
+      for (let k = 0; k < p.length; k++) {
+        const a = p[k], b = p[(k + 1) % p.length];
+        const ay = a.Y / S, by = b.Y / S;
+        if (ay === by) continue;
+        const lo = Math.min(ay, by), hi = Math.max(ay, by);
+        const j0 = Math.max(0, Math.ceil((lo - y0) / cell - 0.5)), j1 = Math.min(ny - 1, Math.floor((hi - y0) / cell - 0.5));
+        for (let j = j0; j <= j1; j++) {
+          const yc = y0 + (j + 0.5) * cell;
+          if (yc < lo || yc >= hi) continue;
+          rows[j].push(a.X / S + ((yc - ay) / (by - ay)) * (b.X / S - a.X / S));
+        }
+      }
+    }
+    for (let j = 0; j < ny; j++) {
+      const xs = rows[j].sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const i0 = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5)), i1 = Math.min(nx - 1, Math.floor((xs[k + 1] - x0) / cell - 0.5));
+        for (let i = i0; i <= i1; i++) out[j * nx + i] = 1;
+      }
+    }
+    return out;
+  }
+
+  /** Cheapest 8-connected path from row 0 to row ny-1 through a cost grid. Returns [[i, j], …]. */
+  function cheapestPath(cost, nx, ny) {
+    const N = nx * ny, dist = new Float64Array(N).fill(Infinity), prev = new Int32Array(N).fill(-1);
+    const heap = []; // [d, idx]
+    const push = (d, i) => {
+      heap.push([d, i]);
+      let c = heap.length - 1;
+      while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; }
+    };
+    const pop = () => {
+      const top = heap[0], last = heap.pop();
+      if (heap.length) {
+        heap[0] = last;
+        let c = 0;
+        for (;;) {
+          const l = 2 * c + 1, r = l + 1;
+          let m = c;
+          if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+          if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+          if (m === c) break;
+          [heap[m], heap[c]] = [heap[c], heap[m]]; c = m;
+        }
+      }
+      return top;
+    };
+    for (let i = 0; i < nx; i++) { dist[i] = cost[i]; push(cost[i], i); }
+    const D2 = Math.SQRT2;
+    while (heap.length) {
+      const [d, u] = pop();
+      if (d > dist[u]) continue;
+      const ui = u % nx, uj = (u / nx) | 0;
+      if (uj === ny - 1) { // reached the far side
+        const path = [];
+        for (let v = u; v >= 0; v = prev[v]) path.push([v % nx, (v / nx) | 0]);
+        return path.reverse();
+      }
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const vi = ui + di, vj = uj + dj;
+        if (vi < 0 || vi >= nx || vj < 0 || vj >= ny) continue;
+        const v = vj * nx + vi;
+        const nd = d + cost[v] * (di && dj ? D2 : 1);
+        if (nd < dist[v]) { dist[v] = nd; prev[v] = u; push(nd, v); }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A seam across the plate near `at`, staying within ±half of it, preferring
+   * to run under the wood (outside `open`). axis 'x': a roughly vertical seam
+   * at x = at; axis 'y': roughly horizontal at y = at.
+   * Returns the polyline [[x, y], …] extended well past the plate, ordered
+   * bottom→top (axis x) or left→right (axis y).
+   */
+  function findSeam(open, W, H, axis, at, half) {
+    const cell = 0.5, ext = 60;
+    const vertical = axis === 'x';
+    const across = vertical ? H : W; // length of the seam
+    const a0 = at - half, a1 = at + half;
+    const na = Math.max(1, Math.round((a1 - a0) / cell)), nl = Math.max(2, Math.round((across + 2) / cell));
+    const box = vertical ? G.rect(a0, -1, a1, across + 1) : G.rect(-1, a0, across + 1, a1);
+    const inBand = G.intersect(open, box);
+    // grid: columns run across the band, rows along the seam
+    let mask;
+    if (vertical) mask = raster(inBand, a0, -1, na, nl, cell);
+    else { // transpose: rasterise with x/y swapped
+      const sw = inBand.map((p) => p.map((q) => ({ X: q.Y, Y: q.X })));
+      mask = raster(sw, a0, -1, na, nl, cell);
+    }
+    const cost = new Float32Array(na * nl);
+    for (let k = 0; k < cost.length; k++) cost[k] = mask[k] ? 40 : 1;
+    // gently prefer the middle of the band so seams don't hug the limits
+    for (let j = 0; j < nl; j++) for (let i = 0; i < na; i++) cost[j * na + i] += 0.15 * Math.abs((i + 0.5) / na - 0.5);
+    const path = cheapestPath(cost, na, nl) || [[Math.floor(na / 2), 0], [Math.floor(na / 2), nl - 1]];
+    let pts = path.map(([i, j]) => [a0 + (i + 0.5) * cell, -1 + (j + 0.5) * cell]); // [across-band, along]
+    pts = G.simplify(pts, 0.2);
+    pts.unshift([pts[0][0], -ext]);
+    pts.push([pts[pts.length - 1][0], across + ext]);
+    return vertical ? pts : pts.map(([u, v]) => [v, u]);
+  }
+
+  /** How many tiles, and how much room each seam has to wander. */
+  function planTiles(W, H, bed) {
+    const margin = 6, wander = 8;
+    const opts = [];
+    for (const [bw, bh] of [[bed[0], bed[1]], [bed[1], bed[0]]]) {
+      const U = bw - margin, V = bh - margin;
+      const nc = W <= U ? 1 : Math.ceil(W / (U - wander * 2)), nr = H <= V ? 1 : Math.ceil(H / (V - wander * 2));
+      opts.push({ nc, nr, hx: Math.min(20, (U - W / nc) / 2), hy: Math.min(20, (V - H / nr) / 2), bw, bh });
+    }
+    opts.sort((a, b) => a.nc * a.nr - b.nc * b.nr);
+    return opts[0];
+  }
+
+  // ---------- the plate ----------
+  /**
+   * o: { s, frame, inner, board2, geom, iconsEngrave, textPaths, depthGrid, pins }
+   * Returns { tiles, regions, under, open, z, colors, warnings, plan }
+   */
+  function build(o) {
+    const s = o.s, P = Object.assign({}, DEFAULTS, s.printBase || {});
+    P.colors = Object.assign({}, DEFAULTS.colors, (s.printBase && s.printBase.colors) || {});
+    const warnings = [];
+    const T = Math.max(1.2, +P.top || 3.2);
+    const recess = Math.max(0, Math.min(T - 1, +P.recess || 0));
+    const seat = T - recess;
+    const skin = Math.max(0.2, Math.min(seat - 0.4, +P.skin || 0.6));
+    const clear = Math.max(0, +P.clearance || 0);
+
+    let plate = o.frame;
+    if (o.pins && o.pins.length) plate = G.difference(plate, o.pins);
+
+    // where the wood sits, and the open blocks between it
+    const covered = G.intersect(G.offset(o.board2, clear, 'miter'), plate);
+    let open = G.difference(plate, covered);
+    open = G.dropSmall(G.clean(G.opening(open, 0.3), 0.01), 0.6);
+    const under = G.difference(plate, open);
+
+    // colour regions within the open blocks (earlier entries win)
+    const g = o.geom || {};
+    const cats = s.cats || {};
+    const onBase = (k) => g[k] && cats[k] && cats[k].on && typeof cats[k].mode !== 'number';
+    const want = {
+      icons: o.iconsEngrave || [],
+      title: o.textPaths || [],
+      buildings: onBase('buildings') ? g.buildings : [],
+      streets: G.union([].concat(...STREET_CATS.filter(onBase).map((k) => g[k]))),
+      parks: onBase('parks') ? G.intersect(g.parks, o.inner) : [],
+      water: onBase('water') ? G.intersect(g.water, o.inner) : [],
+    };
+    const regions = {};
+    let taken = [];
+    for (const key of ['icons', 'title', 'buildings', 'streets', 'parks', 'water']) {
+      if (!want[key] || !want[key].length) continue;
+      let r = G.intersect(want[key], open);
+      if (taken.length) r = G.difference(r, taken);
+      r = G.dropSmall(G.clean(r, 0.01), 0.3);
+      if (!r.length) continue;
+      regions[key] = r;
+      taken = taken.length ? G.union(taken.concat(r)) : r;
+    }
+    regions.land = taken.length ? G.difference(open, taken) : open;
+
+    // water height: sunk below the seat, optionally following the sea floor
+    let waterTop = () => T;
+    let depthInfo = null;
+    if (regions.water && P.water !== 'level') {
+      const lo = Math.max(0, +P.waterMin || 0), hiMax = seat - skin - 0.6; // keep ≥ 0.6 mm of plate under the deepest water
+      let hi = Math.max(lo, +P.waterMax || lo);
+      if (hi > hiMax) { hi = Math.max(lo, hiMax); warnings.push(`The deepest water was limited to ${hi.toFixed(1)} mm below the streets so the plate stays strong. Make the plate thicker for deeper water.`); }
+      const flat = () => seat - lo;
+      waterTop = flat;
+      const grid = o.depthGrid;
+      if (P.water === 'bathy' && grid) {
+        const sm = root.LMBathy ? root.LMBathy.blur(grid, Math.max(1, Math.round(1.5 / Math.min(grid.cx, grid.cy))), 2) : grid;
+        const { nx, ny, cx, cy, v } = sm;
+        const depthAt = (x, y) => {
+          const gx = Math.max(0, Math.min(nx - 1.000001, x / cx)), gy = Math.max(0, Math.min(ny - 1.000001, y / cy));
+          const i = Math.floor(gx), j = Math.floor(gy), fx = gx - i, fy = gy - j;
+          const a = v[j * nx + i], b = v[j * nx + i + 1], c = v[(j + 1) * nx + i], d = v[(j + 1) * nx + i + 1];
+          return Math.max(0, -((a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy));
+        };
+        // deepest point inside the water (sampled on the grid)
+        let dMax = 0;
+        const S = G.SCALE, bb = G.CL.Clipper.GetBounds(regions.water);
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+          const x = i * cx, y = j * cy;
+          if (x * S < bb.left || x * S > bb.right || y * S < bb.top || y * S > bb.bottom) continue;
+          dMax = Math.max(dMax, -v[j * nx + i]);
+        }
+        if (dMax >= 1) {
+          // square root: keeps shallow coastal shelves visible next to deep channels
+          waterTop = (x, y) => seat - lo - (hi - lo) * Math.sqrt(Math.min(1, depthAt(x, y) / dMax));
+          depthInfo = { max: dMax };
+        } else {
+          warnings.push('No sea-floor depth data for this water (depth data covers seas and oceans; most lakes and rivers have none). The water is sunk to one level.');
+        }
+      }
+    }
+
+    // cells of the plate: [{key (colour), paths, top(x,y), draped}]
+    const cells = [{ key: 'land', paths: under, top: () => seat, flat: true, solid: true }];
+    for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons']) {
+      if (!regions[key] || !regions[key].length) continue;
+      if (key === 'water') cells.push({ key, paths: regions[key], top: waterTop, flat: !depthInfo, solid: false });
+      else cells.push({ key, paths: regions[key], top: () => T, flat: true, solid: key === 'land' });
+    }
+
+    // tiles
+    const bed = String(P.printer || DEFAULTS.printer).split('x').map(Number);
+    const plan = planTiles(s.W, s.H, bed);
+    const seamsX = [], seamsY = [];
+    for (let c = 1; c < plan.nc; c++) seamsX.push(findSeam(open, s.W, s.H, 'x', (c * s.W) / plan.nc, plan.hx));
+    for (let r = 1; r < plan.nr; r++) seamsY.push(findSeam(open, s.W, s.H, 'y', (r * s.H) / plan.nr, plan.hy));
+    const big = G.rect(-100, -100, s.W + 100, s.H + 100);
+    const leftOf = seamsX.map((pts) => [G.toC(pts.concat([[-100, s.H + 100], [-100, -100]]))]);
+    const below = seamsY.map((pts) => [G.toC(pts.concat([[s.W + 100, -100], [-100, -100]]))]);
+    const fix = (p) => G.union(p); // normalise orientation
+    const cols = [], rows = [];
+    for (let c = 0; c < plan.nc; c++) cols.push(G.difference(c < plan.nc - 1 ? fix(leftOf[c]) : big, c > 0 ? fix(leftOf[c - 1]) : []));
+    for (let r = 0; r < plan.nr; r++) rows.push(G.difference(r < plan.nr - 1 ? fix(below[r]) : big, r > 0 ? fix(below[r - 1]) : []));
+    const gap = plan.nc * plan.nr > 1 ? 0.1 : 0; // printing tolerance between neighbouring tiles
+    const tiles = [];
+    const M = root.LMPrint;
+    for (let r = plan.nr - 1; r >= 0; r--) for (let c = 0; c < plan.nc; c++) {
+      let area = G.intersect(cols[c], rows[r]);
+      if (gap) area = G.offset(area, -gap, 'miter');
+      const footprint = G.intersect(plate, area);
+      if (!footprint.length) continue;
+      const parts = new Map();
+      const meshFor = (key) => { if (!parts.has(key)) parts.set(key, new M.Mesh()); return parts.get(key); };
+      for (const cell of cells) {
+        const piece = G.intersect(cell.paths, area);
+        if (!piece.length) continue;
+        const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? 30 : 8;
+        for (const chunk of M.subdivide(piece, sub)) {
+          if (cell.solid) { M.extrude(meshFor(cell.key), chunk, cell.top, () => 0, dens); continue; }
+          const under = (x, y) => cell.top(x, y) - skin;
+          M.extrude(meshFor('land'), chunk, under, () => 0, dens);
+          M.extrude(meshFor(cell.key), chunk, cell.top, under, dens);
+        }
+      }
+      const b = G.CL.Clipper.GetBounds(footprint), S = G.SCALE;
+      const bbox = { x0: b.left / S, y0: b.top / S, x1: b.right / S, y1: b.bottom / S };
+      const fits = (bbox.x1 - bbox.x0 <= plan.bw && bbox.y1 - bbox.y0 <= plan.bh) || (bbox.x1 - bbox.x0 <= plan.bh && bbox.y1 - bbox.y0 <= plan.bw);
+      if (!fits) warnings.push(`Base tile ${tiles.length + 1} (${(bbox.x1 - bbox.x0).toFixed(0)} × ${(bbox.y1 - bbox.y0).toFixed(0)} mm) is bigger than the printer bed.`);
+      const out = [];
+      for (const def of PARTS) {
+        const m = parts.get(def.key);
+        if (!m) continue;
+        const d = m.done();
+        if (!d.idx.length) continue;
+        out.push({ key: def.key, name: def.name, color: P.colors[def.key], mesh: d, tris: d.idx.length / 3, maxZ: T });
+      }
+      tiles.push({ n: tiles.length + 1, col: c + 1, row: plan.nr - r, footprint, bbox, parts: out });
+    }
+    const seams = seamsX.concat(seamsY);
+    // how much of the seams is hidden under the wood
+    let hidden = 1;
+    if (seams.length) {
+      const lines = seams.map((pts) => G.toC(pts));
+      const inOpen = G.clipOpen(lines, open);
+      const len = (ls) => ls.reduce((t, l) => { let a = 0; for (let i = 1; i < l.length; i++) a += Math.hypot(l[i].X - l[i - 1].X, l[i].Y - l[i - 1].Y); return t + a; }, 0);
+      const inside = G.clipOpen(lines, plate);
+      hidden = 1 - len(inOpen) / Math.max(1, len(inside));
+    }
+    return {
+      tiles, regions, under, open, plate, seams, plan, depthInfo, warnings,
+      colors: P.colors, settings: P,
+      z: { top: T, seat, recess, skin, waterLow: regions.water && P.water !== 'level' ? seat - Math.max(+P.waterMax || 0, +P.waterMin || 0) : null },
+      hidden,
+    };
+  }
+
+  // ---------- files ----------
+  /** Parts moved so the tile's corner sits at the origin (slicers centre them anyway). */
+  function atOrigin(tile) {
+    const dx = tile.bbox.x0, dy = tile.bbox.y0;
+    return tile.parts.map((p) => {
+      const pos = Float32Array.from(p.mesh.pos);
+      for (let i = 0; i < pos.length; i += 3) { pos[i] -= dx; pos[i + 1] -= dy; }
+      return Object.assign({}, p, { mesh: { pos, idx: p.mesh.idx } });
+    });
+  }
+
+  const tileName = (base, t) => (base.tiles.length > 1 ? `base-tile-${t.n}-of-${base.tiles.length}` : 'base');
+
+  /** Add the print files to a ZIP folder; returns the file names for the instructions. */
+  async function addToZip(folder, base, meta, onStatus) {
+    const files = [];
+    for (const t of base.tiles) {
+      onStatus && onStatus(`Writing printed base${base.tiles.length > 1 ? ` tile ${t.n} of ${base.tiles.length}` : ''}…`);
+      const parts = atOrigin(t);
+      const nm = tileName(base, t);
+      folder.file(`print/${nm}.3mf`, await root.LMPrint.threeMF(parts, `${meta.place} - ${nm.replace(/-/g, ' ')}`));
+      folder.file(`print/stl/${nm}-single-colour.stl`, root.LMPrint.stl(parts, nm));
+      parts.forEach((p) => folder.file(`print/stl/${nm}-${p.key}.stl`, root.LMPrint.stl([p], `${nm} ${p.name}`)));
+      files.push({ tile: t, mf: `print/${nm}.3mf` });
+    }
+    return files;
+  }
+
+  /** Top-down picture of the plate: colours, tile seams and numbers. */
+  function previewSVG(base, s, opts) {
+    const o = opts || {};
+    const { W, H } = s;
+    const f = (v) => (Math.round(v * 100) / 100).toString();
+    const d = (paths, closed) => paths.map((p) => 'M' + p.map((q) => `${f(q.X / G.SCALE)} ${f(H - q.Y / G.SCALE)}`).join('L') + (closed === false ? '' : 'Z')).join('');
+    const sw = Math.max(W, H) / 500;
+    const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${f(W + 4)} ${f(H + 4)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">`];
+    const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); return `rgb(${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * k)).join(',')})`; };
+    out.push(`<path d="${d(base.under)}" fill="${shade(base.colors.land, 0.86)}" fill-rule="evenodd"/>`);
+    for (const def of PARTS) {
+      const r = base.regions[def.key];
+      if (r && r.length) out.push(`<path d="${d(r)}" fill="${base.colors[def.key]}" fill-rule="evenodd"/>`);
+    }
+    if (o.wood && o.board2) out.push(`<path d="${d(o.board2)}" fill="${o.wood}" fill-opacity=".9" fill-rule="evenodd"/>`);
+    if (base.seams.length) {
+      const lines = G.clipOpen(base.seams.map((p) => G.toC(p)), base.plate);
+      out.push(`<path d="${d(lines, false)}" fill="none" stroke="#ff3b6b" stroke-width="${f(sw * 1.6)}" stroke-dasharray="${f(sw * 5)} ${f(sw * 3)}"/>`);
+    }
+    if (base.tiles.length > 1) {
+      for (const t of base.tiles) {
+        const cx = (t.bbox.x0 + t.bbox.x1) / 2, cy = H - (t.bbox.y0 + t.bbox.y1) / 2, r = Math.max(W, H) / 40;
+        out.push(`<circle cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}" fill="#07121d" fill-opacity=".8"/><text x="${f(cx)}" y="${f(cy + r * 0.38)}" font-family="sans-serif" font-weight="700" font-size="${f(r * 1.1)}" text-anchor="middle" fill="#fff">${t.n}</text>`);
+      }
+    }
+    out.push('</svg>');
+    return out.join('');
+  }
+
+  root.LMPrintBase = { DEFAULTS, PARTS, build, addToZip, previewSVG, tileName, planTiles, findSeam };
+})(typeof window !== 'undefined' ? window : globalThis);

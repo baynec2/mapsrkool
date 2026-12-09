@@ -142,6 +142,38 @@
         <p class="hint" id="depthInfo"></p>
         <p class="hint small">Sea-floor depth comes from public survey data (GEBCO/ETOPO, plus NOAA along many coasts). It works best for seas, bays and harbours; most lakes and rivers have no depth data.</p>
       </div>
+      <div class="pbase lat-only" id="pbaseBox">
+        <label class="check"><input type="checkbox" id="pbOn"> <span><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span></label>
+        <div id="pbFields">
+          <p class="hint small">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
+          <label class="field">Printer
+            <select id="pbPrinter"></select>
+          </label>
+          <table class="feat print-feat" id="pbTable"><thead><tr><th>Area</th><th>Colour</th></tr></thead><tbody></tbody></table>
+          <div class="row2">
+            <label class="field">Water
+              <select id="pbWater">
+                <option value="bathy">Sunk to sea-floor depth</option>
+                <option value="flat">Sunk, one level</option>
+                <option value="level">Level with land</option>
+              </select>
+            </label>
+            <label class="field">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
+          </div>
+          <details class="adv">
+            <summary>Fit and depth</summary>
+            <div class="row2">
+              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2"></label>
+              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05"></label>
+            </div>
+            <div class="row2" id="pbWaterRow">
+              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
+              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
+            </div>
+            <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
+          </details>
+        </div>
+      </div>
       <details class="adv">
         <summary>Fine-tuning</summary>
         <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
@@ -273,6 +305,7 @@
 <script src="vendor/three/GLTFExporter.js"></script>
 <script src="js/render3d.js"></script>
 <script src="js/print.js"></script>
+<script src="js/printbase.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

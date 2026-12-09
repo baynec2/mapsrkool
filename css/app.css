@@ -236,3 +236,10 @@ a { color: var(--link); }
 .leaflet-container { background: var(--bed); font-family: var(--sans); }
 ::selection { background: rgba(54,182,209,.35); }
 .panel { scrollbar-color: var(--field-line) transparent; }
+
+/* printed backer */
+.pbase { margin-top: 14px; padding: 10px 12px 12px; border: 1px solid var(--rule); border-radius: var(--radius); background: var(--well); }
+.pbase > .check { margin-top: 0; align-items: flex-start; }
+.pbase > .check b { color: var(--ink); font-weight: 600; }
+#pbTable td:nth-child(2) { width: 48px; }
+#pbTable td:first-child { width: auto; }

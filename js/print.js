@@ -456,5 +456,5 @@ ${swaps.map(({ p, z }) => `<tr><th>${f1(z - (P.heights[p.key] || 0))} mm</th><td
     return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   }
 
-  root.LMPrint = { PARTS, DEFAULTS, PRINTERS, buildPrint, stl, threeMF, buildZip, makeSurface };
+  root.LMPrint = { PARTS, DEFAULTS, PRINTERS, buildPrint, stl, threeMF, buildZip, makeSurface, Mesh, extrude, subdivide };
 })(typeof window !== 'undefined' ? window : globalThis);
