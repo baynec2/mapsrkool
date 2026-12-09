@@ -192,15 +192,21 @@
 
   /**
    * Convert Overpass JSON into categorized features in mm.
-   * Returns { lines: {cat: [{pts, width}]}, areas: {cat: [[ring,...] per feature]}, coast: [chains] }
+   * Returns { lines: {cat: [{pts, width}]}, areas: {cat: [[ring,...] per feature]}, coast: [chains],
+   *   waterBodies: [{ name, wikidata, depth, rings }] }
    */
   function parse(json, project, W, H) {
     const lines = {}, areas = {};
     const pushLine = (cat, pts, width) => (lines[cat] = lines[cat] || []).push({ pts, width });
     const heights = []; // metres, one per entry of areas.buildings
+    const waterBodies = []; // named lakes etc.: { name, wikidata, depth (m, from OSM tags), rings }
     const pushArea = (cat, rings, t) => {
       (areas[cat] = areas[cat] || []).push(rings);
       if (cat === 'buildings') heights.push(buildingHeight(t || {}));
+      if (cat === 'water' && t && (t.name || t.wikidata)) {
+        const d = parseFloat(t['depth:max'] || t.depth);
+        waterBodies.push({ name: t.name || '', wikidata: /^Q\d+$/.test(t.wikidata || '') ? t.wikidata : null, depth: d > 0 ? d : null, rings });
+      }
     };
     const proj = (g) => g.map((p) => project(p.lon, p.lat));
     const coastWays = [];
@@ -237,7 +243,7 @@
       }
     }
     const coast = joinWays(coastWays, true).map(proj);
-    return { lines, areas, coast, W, H, buildingHeights: heights };
+    return { lines, areas, coast, W, H, buildingHeights: heights, waterBodies };
   }
 
   root.LMOsm = { ENDPOINTS, CATEGORIES, HIGHWAY, buildQuery, fetchOverpass, makeProjection, parse, mercX, mercY };

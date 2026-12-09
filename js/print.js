@@ -170,6 +170,22 @@
     }
     return out;
   }
+  /**
+   * Inset by 1 µm. The miter limit must stay low: outlines have tiny near-reversing
+   * kinks, and with a high limit the inset corner shoots along the bisector (up to
+   * limit × 1 µm), so neighbouring parts stop matching and leave wedge-shaped holes
+   * through the plate. Limit 2 squares sharp corners off by ~1 µm; the clean()
+   * that follows merges the near-duplicate points that leaves.
+   */
+  function shrink1um(paths) {
+    if (!paths.length) return paths;
+    const co = new G.CL.ClipperOffset(2, 0.25);
+    co.AddPaths(paths, G.CL.JoinType.jtMiter, G.CL.EndType.etClosedPolygon);
+    const out = new G.CL.Paths();
+    co.Execute(out, -1); // Clipper units: 1 µm
+    return out;
+  }
+
   /** Polygons rebuilt so no ring touches itself or another at a point (those weld into non-manifold edges). */
   function strictlySimple(paths) {
     const c = new G.CL.Clipper();
@@ -231,46 +247,90 @@
     return tris;
   }
 
+  /**
+   * Triangulate one component (outer ring + holes). Returns { all, holes, outer, tris }
+   * with CCW triangles, or null when the triangulation doesn't exactly cover the
+   * polygon: earcut gets polygons with many close-together holes wrong (wedges
+   * missing, triangles crossing holes), which prints as holes in the part.
+   */
+  function triangulate(c, dens, force) {
+    const T = THREE();
+    let outer = densify(G.fromC(c.outer), dens);
+    let holes = c.holes.map((h) => densify(G.fromC(h), dens)).filter((h) => h.length >= 3);
+    if (G.signedArea(outer) < 0) outer.reverse();
+    holes = holes.map((h) => (G.signedArea(h) > 0 ? h.reverse() : h));
+    const faces = T.ShapeUtils.triangulateShape(outer.map(([x, y]) => new T.Vector2(x, y)), holes.map((h) => h.map(([x, y]) => new T.Vector2(x, y))));
+    const all = outer.concat(...holes);
+    const want = G.signedArea(outer) - holes.reduce((t, h) => t - G.signedArea(h), 0);
+    // orient every triangle CCW and drop slivers with no area
+    const tris = [];
+    let pos = 0, neg = 0;
+    for (const [a, b, c2] of faces) {
+      const A = all[a], B = all[b], C = all[c2];
+      const cr = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+      if (cr > 0) pos += cr / 2; else neg -= cr / 2;
+      if (Math.abs(cr) < 1e-12) continue;
+      tris.push(cr > 0 ? [a, b, c2] : [a, c2, b]);
+    }
+    // a good triangulation has one winding and exactly the polygon's area
+    const tol = 1e-4 + 1e-9 * want;
+    if (!force && (Math.min(pos, neg) > tol || Math.abs(pos + neg - want) > tol)) return null;
+    return { all, outer, holes, tris };
+  }
+
+  /** Halve a component across its longer side (slightly off-centre, so cuts miss grid-aligned vertices). */
+  function halve(c) {
+    const b = G.CL.Clipper.GetBounds([c.outer]), S = G.SCALE;
+    const x0 = b.left / S, y0 = b.top / S, x1 = b.right / S, y1 = b.bottom / S;
+    const paths = [c.outer, ...c.holes];
+    if (x1 - x0 >= y1 - y0) {
+      const xm = x0 + (x1 - x0) * 0.4871;
+      return [G.intersect(paths, G.rect(x0 - 1, y0 - 1, xm, y1 + 1)), G.intersect(paths, G.rect(xm, y0 - 1, x1 + 1, y1 + 1))];
+    }
+    const ym = y0 + (y1 - y0) * 0.4871;
+    return [G.intersect(paths, G.rect(x0 - 1, y0 - 1, x1 + 1, ym)), G.intersect(paths, G.rect(x0 - 1, ym, x1 + 1, y1 + 1))];
+  }
+
   /** Extrude each component between bottom(x,y) and top(x,y). */
   function extrude(m, paths, top, bottom, dens) {
-    const T = THREE();
     let n = 0;
-    for (const c of G.components(strictlySimple(paths))) {
-      if (c.area < 0.02) continue;
-      let outer = densify(G.fromC(c.outer), dens);
-      let holes = c.holes.map((h) => densify(G.fromC(h), dens)).filter((h) => h.length >= 3);
-      if (G.signedArea(outer) < 0) outer.reverse();
-      holes = holes.map((h) => (G.signedArea(h) > 0 ? h.reverse() : h));
-      const faces = T.ShapeUtils.triangulateShape(outer.map(([x, y]) => new T.Vector2(x, y)), holes.map((h) => h.map(([x, y]) => new T.Vector2(x, y))));
-      const all = outer.concat(...holes);
-      // orient every triangle CCW and drop slivers with no area
-      let tris = [];
-      for (const [a, b, c2] of faces) {
-        const A = all[a], B = all[b], C = all[c2];
-        const cr = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
-        if (Math.abs(cr) < 1e-12) continue;
-        tris.push(cr > 0 ? [a, b, c2] : [a, c2, b]);
-      }
-      const ringEdges = new Set();
-      let off = 0;
-      for (const r of [outer, ...holes]) {
-        for (let k = 0; k < r.length; k++) ringEdges.add((off + k) + '_' + (off + ((k + 1) % r.length)));
-        off += r.length;
-      }
-      tris = weldTJunctions(all, tris, ringEdges);
-      m.shell();
-      const tp = all.map(([x, y]) => m.v(x, y, top(x, y)));
-      const bt = all.map(([x, y]) => m.v(x, y, bottom(x, y)));
-      for (const [a, b, c2] of tris) { m.t(tp[a], tp[b], tp[c2]); m.t(bt[a], bt[c2], bt[b]); }
-      off = 0;
-      for (const r of [outer, ...holes]) {
-        for (let k = 0; k < r.length; k++) {
-          const a = off + k, b = off + ((k + 1) % r.length);
-          m.t(bt[a], bt[b], tp[b]); m.t(bt[a], tp[b], tp[a]);
+    // shrink by 1 µm first: outlines that touch themselves along an edge or at a point
+    // (zero-width gaps, e.g. a building edge exactly on a road edge) come apart cleanly
+    const queue = [[G.clean(shrink1um(paths), 0.004), 0]];
+    while (queue.length) {
+      const [ps, depth] = queue.pop();
+      for (const c of G.components(strictlySimple(ps))) {
+        if (c.area < (depth ? 0.0005 : 0.02)) continue;
+        let tr = triangulate(c, dens);
+        if (!tr && depth < 14) { // earcut failed: split it and try the halves
+          for (const h of halve(c)) if (h.length) queue.push([h, depth + 1]);
+          continue;
         }
-        off += r.length;
+        if (!tr) { console.warn('extrude: triangulation still bad after splitting'); tr = triangulate(c, dens, true); }
+        const { all, outer, holes } = tr;
+        let { tris } = tr;
+        if (!tris.length) continue;
+        const ringEdges = new Set();
+        let off = 0;
+        for (const r of [outer, ...holes]) {
+          for (let k = 0; k < r.length; k++) ringEdges.add((off + k) + '_' + (off + ((k + 1) % r.length)));
+          off += r.length;
+        }
+        tris = weldTJunctions(all, tris, ringEdges);
+        m.shell();
+        const tp = all.map(([x, y]) => m.v(x, y, top(x, y)));
+        const bt = all.map(([x, y]) => m.v(x, y, bottom(x, y)));
+        for (const [a, b, c2] of tris) { m.t(tp[a], tp[b], tp[c2]); m.t(bt[a], bt[c2], bt[b]); }
+        off = 0;
+        for (const r of [outer, ...holes]) {
+          for (let k = 0; k < r.length; k++) {
+            const a = off + k, b = off + ((k + 1) % r.length);
+            m.t(bt[a], bt[b], tp[b]); m.t(bt[a], tp[b], tp[a]);
+          }
+          off += r.length;
+        }
+        n++;
       }
-      n++;
     }
     return n;
   }

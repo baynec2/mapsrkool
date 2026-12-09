@@ -12,7 +12,8 @@
     layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
     style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', subMode: 'auto', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
     mode: 'laser', print: null,
-    cats: {}, icons: [], depth: { method: 'balanced', custom: '' }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
+    cats: {}, icons: [], depth: { method: 'balanced', custom: '', unknown: 'estimate', assumed: '' },
+    topo: { method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
   };
   const isDepth = (m) => typeof m === 'string' && m.startsWith('depth:');
   const levelOf = (m) => (typeof m === 'number' ? m : isDepth(m) ? +m.slice(6) : null);
@@ -31,6 +32,10 @@
   const migrateToLattice = saved.cats && !saved.style; // saved before styles existed → start on lattice defaults
   if (migrateToLattice) { st.widthScale = 1.4; if (st.layers < 2) st.layers = 2; }
   if (!Array.isArray(st.icons)) st.icons = [];
+  st.depth = Object.assign({ method: 'balanced', custom: '', unknown: 'estimate', assumed: '' }, saved.depth || {});
+  st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
+  const maxLayers = () => (st.style === 'topo' ? 12 : 8);
+  if (st.layers > maxLayers()) st.layers = maxLayers();
   if (!Array.isArray(st.materials)) { // older saves had a single bottom-layer "finish"
     const f = saved.finish;
     const bottom = { natural: 'birch', walnut: 'walnut' }[f] || (LMExport.MATERIALS[f] ? f : 'black');
@@ -64,6 +69,7 @@
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
   let raw = null;        // downloaded data: { id, json, bbox (covers the frame + margin), cats: Set, elev }
+  const bedFailed = new Set(); // areas NOAA couldn't serve this session: use the terrain tiles instead
   let cur = null;        // the frame used for the last build: { bbox, center, areaText }
   let result = null;     // build output
   let built = null;      // settings snapshot used for result
@@ -83,7 +89,7 @@
   /** Downloaded areas are kept on this computer so reloads and revisits don't download again. */
   const AreaCache = (() => {
     const KEEP = 6;
-    let meta = []; // [{ id, bbox, cats, hasElev, ts }]
+    let meta = []; // [{ id, bbox, cats, hasElev, hasBed, ts }]
     let dbp = null;
     const db = () => dbp || (dbp = new Promise((res, rej) => {
       const r = indexedDB.open('lasermaps', 1);
@@ -103,17 +109,17 @@
       const d = await req((await db()).transaction('data').objectStore('data').get(id));
       const m = meta.find((x) => x.id === id);
       m.ts = Date.now();
-      return { id, json: d.json, elev: d.elev || null, bbox: m.bbox, cats: new Set(m.cats) };
+      return { id, json: d.json, elev: d.elev || null, bed: d.bed || null, wd: d.wd || null, bbox: m.bbox, cats: new Set(m.cats) };
     }
     async function store(r) {
       try {
-        const m = { id: r.id, bbox: r.bbox, cats: [...r.cats], hasElev: !!r.elev, ts: Date.now() };
+        const m = { id: r.id, bbox: r.bbox, cats: [...r.cats], hasElev: !!r.elev, hasBed: !!r.bed, ts: Date.now() };
         meta = meta.filter((x) => x.id !== r.id).concat(m);
         const old = meta.sort((a, c) => c.ts - a.ts).slice(KEEP);
         meta = meta.slice(0, KEEP);
         const tx = (await db()).transaction(['meta', 'data'], 'readwrite');
         tx.objectStore('meta').put(m);
-        tx.objectStore('data').put({ id: r.id, json: r.json, elev: r.elev || null });
+        tx.objectStore('data').put({ id: r.id, json: r.json, elev: r.elev || null, bed: r.bed || null, wd: r.wd || null });
         for (const o of old) { tx.objectStore('meta').delete(o.id); tx.objectStore('data').delete(o.id); }
       } catch (e) { console.warn('could not save map data', e); }
     }
@@ -358,16 +364,20 @@
   }
   function renderLayerUI() {
     const N = st.layers;
-    const lat = st.style === 'lattice';
+    const lat = st.style === 'lattice', topo = st.style === 'topo';
     $('lCount').textContent = N;
+    $('lPlus').disabled = N >= maxLayers(); $('lMinus').disabled = N <= 1;
     $('thick').value = st.thickness;
     document.querySelectorAll('#style button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.style));
     ensureMaterials();
     $('scheme').value = currentScheme();
-    $('layerHint').innerHTML = lat
+    $('layerHint').innerHTML = topo
+      ? 'The <b>land is the wood</b>: each layer is the ground above a height, so hills rise board by board. Water sits below the lowest land, flat or in depth bands, and streets are engraved on whichever layer they cross.'
+      : lat
       ? 'The <b>streets are the wood</b>: one connected cut-out sitting on a backer board (layer 1). Raise important roads to higher layers so they stand taller. Water and parks can be outlined or engraved on the backer.'
       : 'For each map feature, choose how deep it is cut. <b>Layer 1</b> is the bottom board. A feature set to “Layer 2” is cut out of every board above layer 2, so it appears recessed down to layer 2.';
     document.querySelectorAll('.lat-only').forEach((el) => (el.hidden = !lat));
+    document.querySelectorAll('.topo-only').forEach((el) => (el.hidden = !topo));
     $('featTable').classList.toggle('no-tint', lat);
     // stack diagram
     const sd = $('stackDiagram');
@@ -377,6 +387,10 @@
       const wm = st.cats.water.on && st.cats.water.mode;
       if (lat && k === 1 && N > 1) showing.push('backer board');
       if (!lat && isDepth(wm) && k <= +wm.slice(6)) showing.unshift(k === 1 ? 'deepest water' : k === +wm.slice(6) ? 'shallow water' : 'mid-depth water');
+      if (topo) {
+        const L0 = (wm && levelOf(wm)) || 0;
+        if (k > L0) showing.unshift(topoBandText(k, L0, N));
+      }
       const row = document.createElement('div');
       row.className = 'stack-row';
       const d = document.createElement('div');
@@ -435,6 +449,7 @@
       tb.appendChild(tr);
     }
     renderDepthOpts();
+    renderTopoOpts();
     renderPrintBaseUI();
     $('widthScale').value = st.widthScale; $('wsOut').textContent = (+st.widthScale).toFixed(2) + '×';
     $('minDetail').value = st.minDetail; $('mdOut').textContent = (+st.minDetail).toFixed(1);
@@ -506,6 +521,9 @@
     $('depthMethod').value = st.depth.method;
     $('depthCustom').hidden = st.depth.method !== 'custom';
     $('depthCustom').value = st.depth.custom;
+    $('depthUnknown').value = st.depth.unknown;
+    $('depthAssumed').value = st.depth.assumed;
+    $('depthAssumedRow').hidden = st.depth.unknown === 'flat';
     $('depthCustom').placeholder = T > 2 ? `${T - 1} depths in m, e.g. ${[5, 15, 40, 100, 250, 500, 1000].slice(0, T - 1).join(', ')}` : 'one depth in m, e.g. 10';
     let info = `${T} bands: deepest water on layer 1, shallowest on layer ${T}.`;
     const di = result && result.depthInfo;
@@ -514,14 +532,58 @@
       const bands = [];
       for (let i = 0; i <= t.length; i++) bands.push(i === 0 ? `0–${t[0] ?? Math.round(di.max)} m` : i === t.length ? `${t[i - 1]} m+` : `${t[i - 1]}–${t[i]} m`);
       info = `Deepest point ≈ ${Math.round(di.max)} m. Bands: ${bands.map((b, i) => `<b>${b}</b> → layer ${T - i}`).join(', ')}.`;
-    } else if (di) info = `No sea-floor depth data for this area (inland lakes and rivers usually have none), so all water is cut to layer ${T}.`;
+    } else if (di) info = `No depth for this water, so all of it is cut to layer ${T}.`;
+    if (di && di.lakes && di.lakes.length) info += '<ul class="lake-list">' + di.lakes.map(lakeText).join('') + '</ul>';
     $('depthInfo').innerHTML = info;
   }
   $('depthMethod').addEventListener('change', () => { st.depth.method = $('depthMethod').value; renderDepthOpts(); changed(); });
   $('depthCustom').addEventListener('change', () => { st.depth.custom = $('depthCustom').value; changed(); });
+  $('depthUnknown').addEventListener('change', () => { st.depth.unknown = $('depthUnknown').value; renderDepthOpts(); changed(); });
+  $('depthAssumed').addEventListener('change', () => { const v = +$('depthAssumed').value; st.depth.assumed = v > 0 ? v : ''; changed(); });
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  /** One line per lake / sea in the depth summary. */
+  function lakeText(L) {
+    const name = esc(L.name || (L.sea ? 'Sea' : 'Unnamed water'));
+    const m = Math.round(L.max);
+    if (L.how === 'surveyed') return `<li><b>${name}</b>: surveyed (${L.src === 'noaa' ? 'NOAA' : 'terrain tiles'}), ≈ ${m} m deep</li>`;
+    if (L.how === 'estimated') return `<li><b>${name}</b>: shape estimated from the shoreline, ${m} m deep ${L.src === 'wikidata' ? '(maximum depth from Wikidata)' : '(your assumed depth)'}</li>`;
+    return `<li><b>${name}</b>: no depth known, cut as one level</li>`;
+  }
+
+  // ---------------- topographic style ----------------
+  /** What layer k shows in the topographic style (water uses layers 1…L0). */
+  function topoBandText(k, L0, N) {
+    const ti = result && built && built.style === 'topo' && result.topoInfo;
+    if (ti && ti.L0 === L0 && ti.thresholds.length && N === built.layers) {
+      const e = [ti.min, ...ti.thresholds], b = k - L0 - 1;
+      if (b >= e.length) return `land above ${Math.round(e[e.length - 1])} m`;
+      return b === e.length - 1 ? `land above ${Math.round(e[b])} m` : b === 0 ? `land below ${Math.round(e[1])} m` : `land ${Math.round(e[b])}–${Math.round(e[b + 1])} m`;
+    }
+    return k === L0 + 1 ? 'lowest land' : k === N ? 'highest ground' : 'higher ground';
+  }
+  function renderTopoOpts() {
+    const T = st.topo;
+    $('topoMethod').value = T.method;
+    $('topoCustom').hidden = T.method !== 'custom';
+    $('topoCustom').value = T.custom;
+    $('topoCustom').placeholder = 'heights in m, e.g. 100, 200, 300';
+    $('topoSmooth').value = T.smooth; $('topoSmoothOut').textContent = (+T.smooth).toFixed(2).replace(/0$/, '') + ' mm';
+    $('topoMinor').value = String(T.minor);
+    const ti = result && built && built.style === 'topo' && result.topoInfo;
+    let info = 'Build the preview to see the heights in this area.';
+    if (ti && ti.max > ti.min) {
+      info = `Land here runs from about ${Math.round(ti.min)} m to ${Math.round(ti.max)} m.`;
+      if (ti.thresholds.length) info += ` Cut at ${ti.thresholds.map((t) => `<b>${Math.round(t)} m</b>`).join(', ')}.`;
+    }
+    $('topoInfo').innerHTML = info;
+  }
+  $('topoMethod').addEventListener('change', () => { st.topo.method = $('topoMethod').value; renderTopoOpts(); changed(); });
+  $('topoCustom').addEventListener('change', () => { st.topo.custom = $('topoCustom').value; changed(); });
+  $('topoSmooth').addEventListener('input', () => { st.topo.smooth = +$('topoSmooth').value; renderTopoOpts(); changed(); });
+  $('topoMinor').addEventListener('change', () => { st.topo.minor = +$('topoMinor').value; changed(); });
 
   function setLayers(n) {
-    n = Math.max(1, Math.min(8, n));
+    n = Math.max(1, Math.min(maxLayers(), n));
     if (n === st.layers) return;
     st.layers = n; resetModes(); normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
   }
@@ -549,9 +611,12 @@
     const sch = currentScheme();
     st.style = b.dataset.v;
     st.widthScale = st.style === 'lattice' ? 1.4 : 1;
-    if (st.style === 'blocks' && sch !== 'custom') st.materials = LMExport.schemeMaterials('depth', st.layers);
-    if (st.style === 'lattice' && sch === 'depth') st.materials = LMExport.schemeMaterials('birch-black', st.layers);
     if (st.style === 'lattice' && st.layers < 2) st.layers = 2;
+    if (st.style === 'topo' && st.layers < 6) st.layers = 8; // contours need layers
+    if (st.layers > maxLayers()) st.layers = maxLayers();
+    if (st.style !== 'lattice' && sch !== 'custom') st.materials = LMExport.schemeMaterials('depth', st.layers);
+    if (st.style === 'lattice' && sch === 'depth') st.materials = LMExport.schemeMaterials('birch-black', st.layers);
+    ensureMaterials();
     resetModes();
     for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
     normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
@@ -757,6 +822,41 @@
   $('woodFile').addEventListener('change', () => { const f = $('woodFile').files[0]; $('woodFile').value = ''; if (f) loadWoodZip(f); });
 
   // ---------------- build pipeline ----------------
+  // ---------------- lake depths (Wikidata) ----------------
+  /** Maximum depth (m) of each Wikidata item, from "vertical depth" (P4511); null when unknown. */
+  async function fetchLakeDepths(ids) {
+    const out = {};
+    for (let i = 0; i < ids.length; i += 50) {
+      const url = 'https://www.wikidata.org/w/api.php?action=wbgetentities&props=claims&format=json&origin=*&ids=' + ids.slice(i, i + 50).join('|');
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Wikidata HTTP ' + res.status);
+      const j = await res.json();
+      for (const [id, e] of Object.entries(j.entities || {})) {
+        const vals = ((e.claims || {}).P4511 || []).map((c) => {
+          const v = c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value;
+          if (!v) return NaN;
+          const unit = String(v.unit || '').split('/').pop(), a = parseFloat(v.amount);
+          return unit === 'Q11573' || unit === '1' ? a : unit === 'Q3710' ? a * 0.3048 : NaN; // metres or feet
+        }).filter((x) => x > 0);
+        out[id] = vals.length ? Math.max(...vals) : null;
+      }
+    }
+    return out;
+  }
+  /** Give each named lake its maximum depth: OSM's depth tag, else Wikidata (looked up once per area). */
+  async function lakeDepths(data, allowFetch) {
+    raw.wd = raw.wd || {};
+    if (st.depth.unknown !== 'flat') {
+      const ids = [...new Set((data.waterBodies || []).filter((b) => b.wikidata && !b.depth && !(b.wikidata in raw.wd)).map((b) => b.wikidata))].slice(0, 200);
+      if (ids.length && allowFetch) {
+        setStatus('Looking up lake depths (Wikidata)…');
+        try { Object.assign(raw.wd, await fetchLakeDepths(ids)); AreaCache.store(raw); }
+        catch (e) { console.warn('could not look up lake depths', e); }
+      }
+    }
+    for (const b of data.waterBodies || []) b.maxDepth = b.depth || raw.wd[b.wikidata] || null;
+  }
+
   function settingsForBuild() {
     const [bw, bh] = st.bed.split('x').map(Number);
     return {
@@ -767,6 +867,7 @@
       pins: { on: st.pins, d: 3 }, bed: { w: Math.max(bw, bh), h: Math.min(bw, bh) },
       cats: JSON.parse(JSON.stringify(st.cats)),
       depth: Object.assign({}, st.depth),
+      topo: st.style === 'topo' ? Object.assign({}, st.topo) : null,
       printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
     };
   }
@@ -778,13 +879,17 @@
   }
   const needDepth = () => (st.style !== 'lattice' && st.cats.water.on && isDepth(st.cats.water.mode) && st.layers >= 3)
     || (printedBase() && st.printBase.water === 'bathy' && st.cats.water.on && typeof st.cats.water.mode !== 'number');
-  const needElev = () => (st.mode === 'print' ? st.print.terrain : needDepth());
+  const needTopo = () => st.mode !== 'print' && st.style === 'topo';
+  /** Land elevation (AWS terrain tiles): print terrain and topographic layers. */
+  const needElev = () => (st.mode === 'print' ? st.print.terrain : needTopo());
+  /** Bed elevation for water depth (NOAA, falling back to the terrain tiles). */
+  const needBed = () => st.mode !== 'print' && needDepth();
   /** True if pressing the button has to download something. */
   function needsFetch() {
     if (missingCats().length) return true;
-    if (raw && covers(raw.bbox, frameBBox())) return needElev() && !raw.elev;
+    if (raw && covers(raw.bbox, frameBBox())) return (needElev() && !raw.elev) || (needBed() && !raw.bed && !bedFailed.has(raw.id));
     const hit = AreaCache.lookup(frameBBox(), wantedCats());
-    return !hit || (needElev() && !hit.hasElev);
+    return !hit || (needElev() && !hit.hasElev) || (needBed() && !hit.hasBed && !bedFailed.has(hit.id));
   }
   // Downloaded data covers the frame plus a margin, so small pans and zooms reuse it.
   const PAD = 0.1;
@@ -848,12 +953,13 @@
         const a = areaInfo();
         const reuse = raw && covers(raw.bbox, fb);
         const want = reuse ? missingCats() : wantedCats();
-        if (!reuse && a.km2 > 120 && !confirm(`That's a big area (${a.km2.toFixed(0)} km²). Downloading may take a long time or fail, and streets will be extremely fine at this size. Continue?`)) return;
+        const heavy = want.some((k) => k !== 'water'); // water alone stays light over big areas
+        if (!reuse && heavy && a.km2 > 120 && !confirm(`That's a big area (${a.km2.toFixed(0)} km²). Downloading may take a long time or fail, and streets will be extremely fine at this size. Continue?`)) return;
         if (want.includes('buildings') && a.km2 > 8 && !confirm('Buildings are switched on for a large area — this can be a huge download. Continue?')) return;
         const bbox = reuse ? raw.bbox : padBBox(fb);
         const onCats = {}; want.forEach((k) => (onCats[k] = true));
         if (reuse) setStatus(`Downloading ${want.join(', ').replace(/_/g, ' ')} for this area…`);
-        const json = await LMOsm.fetchOverpass(LMOsm.buildQuery(bbox, onCats), setStatus);
+        const json = want.length ? await LMOsm.fetchOverpass(LMOsm.buildQuery(bbox, onCats), setStatus) : { elements: [] };
         if (reuse) { // merge the new features in
           const seen = new Set(raw.json.elements.map((e) => e.type + e.id));
           for (const e of json.elements || []) if (!seen.has(e.type + e.id)) raw.json.elements.push(e);
@@ -863,9 +969,18 @@
         }
         AreaCache.store(raw).then(renderCacheNote);
       }
-      if (needElev() && !raw.elev) {
+      if (needBed() && !raw.bed && !bedFailed.has(raw.id)) {
+        try { raw.bed = await LMBathy.fetchBed(raw.bbox, setStatus); AreaCache.store(raw).then(renderCacheNote); }
+        catch (e) { console.warn('NOAA depth data unavailable; using terrain tiles', e); bedFailed.add(raw.id); }
+      }
+      if ((needElev() || (needBed() && !raw.bed)) && !raw.elev) {
         try { raw.elev = await LMBathy.fetchElevation(raw.bbox, setStatus); AreaCache.store(raw).then(renderCacheNote); }
-        catch (e) { console.warn(e); setStatus(st.mode === 'print' ? 'Could not download elevation data; the base will be flat.' : 'Could not download water-depth data; water will be cut as one level.'); }
+        catch (e) {
+          console.warn(e);
+          setStatus(st.mode === 'print' ? 'Could not download elevation data; the base will be flat.'
+            : needTopo() ? 'Could not download elevation data, so the land has no contours. Try again later.'
+            : 'Could not download water-depth data; water will be cut as one level.');
+        }
       }
       { // what the current frame shows (the data may cover more)
         const a = areaInfo();
@@ -876,10 +991,17 @@
       setStatus('Reading map data…'); await nextFrame();
       const proj = LMOsm.makeProjection(cur.bbox, s.W, s.H);
       const data = LMOsm.parse(raw.json, proj, s.W, s.H);
-      if (needDepth() && raw.elev) {
-        const key = s.W + 'x' + s.H + JSON.stringify(cur.bbox);
-        if (!raw.grid || raw.gridKey !== key) { raw.grid = LMBathy.sampleGrid(raw.elev, cur.bbox, s.W, s.H, Math.max(s.W, s.H) / 450); raw.gridKey = key; }
-        data.depthGrid = raw.grid;
+      const gkey = s.W + 'x' + s.H + JSON.stringify(cur.bbox);
+      const gcell = Math.max(s.W, s.H) / 450;
+      if (needTopo() && raw.elev) {
+        if (!raw.egrid || raw.egridKey !== gkey) { raw.egrid = LMBathy.sampleGrid(raw.elev, cur.bbox, s.W, s.H, gcell); raw.egridKey = gkey; }
+        data.elevGrid = raw.egrid;
+      }
+      if (needDepth() && (raw.bed || raw.elev)) {
+        const bkey = gkey + (raw.bed ? 'noaa' : 'tiles');
+        if (!raw.bgrid || raw.bgridKey !== bkey) { raw.bgrid = LMBathy.sampleGrid(raw.bed || raw.elev, cur.bbox, s.W, s.H, gcell, raw.bed && raw.elev); raw.bgridKey = bkey; }
+        data.bedGrid = raw.bgrid;
+        await lakeDepths(data, allowFetch);
       }
       s.icons = st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, mode: ic.mode, lat: ic.lat, lng: ic.lng, x, y }; });
       const t0 = performance.now();
@@ -888,6 +1010,8 @@
       setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
       showStats();
       renderDepthOpts();
+      renderTopoOpts();
+      renderLayerUI();
       $('dlBtn').disabled = false;
       $('previewTab').disabled = false;
       if (previewMode !== 'stack' && previewMode > result.layers.length) previewMode = 'stack';

@@ -106,6 +106,7 @@
       <div class="seg style-seg" id="style" role="radiogroup" aria-label="Style">
         <button type="button" data-v="lattice" class="on"><b>Street lattice</b><small>streets are the wood</small></button>
         <button type="button" data-v="blocks"><b>Layered blocks</b><small>streets cut away</small></button>
+        <button type="button" data-v="topo"><b>Topographic</b><small>hills are the layers</small></button>
       </div>
       <div class="row2">
         <label class="field">Number of layers
@@ -127,6 +128,32 @@
       </label>
       <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>
       <p class="hint" id="layerHint"></p>
+      <div id="topoOpts" class="depth-opts topo-opts topo-only" hidden>
+        <div class="row2">
+          <label class="field">Where to split the heights
+            <select id="topoMethod">
+              <option value="balanced">Auto: equal areas</option>
+              <option value="even">Auto: equal height steps</option>
+              <option value="custom">Custom heights…</option>
+            </select>
+          </label>
+          <label class="field">&nbsp;<input id="topoCustom" type="text" hidden></label>
+        </div>
+        <div class="row2">
+          <label class="field">Smoothing <output id="topoSmoothOut">1.5 mm</output><input id="topoSmooth" type="range" min="0" max="4" step="0.25"></label>
+          <label class="field">Finer contour lines
+            <select id="topoMinor">
+              <option value="0">None</option>
+              <option value="1">1 per layer</option>
+              <option value="2">2 per layer</option>
+              <option value="3">3 per layer</option>
+              <option value="4">4 per layer</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint" id="topoInfo"></p>
+        <p class="hint small">Each layer is the land above one height, so higher ground stands on more boards. More layers give a smoother hillside; 8–12 works well. Finer contour lines are scored (blue) between the cut edges. Elevation: AWS Terrain Tiles (SRTM, USGS 3DEP and others).</p>
+      </div>
       <table class="feat" id="featTable"><thead><tr><th></th><th>Feature</th><th>Treatment</th><th title="Also raster-engrave the recessed area so it looks darker">Tint</th></tr></thead><tbody></tbody></table>
       <div id="depthOpts" class="depth-opts" hidden>
         <div class="row2">
@@ -139,8 +166,17 @@
           </label>
           <label class="field">&nbsp;<input id="depthCustom" type="text" hidden></label>
         </div>
+        <div class="row2">
+          <label class="field">Water with no survey
+            <select id="depthUnknown">
+              <option value="estimate">Estimate from the shoreline</option>
+              <option value="flat">Cut as one level</option>
+            </select>
+          </label>
+          <label class="field" id="depthAssumedRow">Assumed max depth (m)<input id="depthAssumed" type="number" min="0" step="1" placeholder="e.g. 20"></label>
+        </div>
         <p class="hint" id="depthInfo"></p>
-        <p class="hint small">Sea-floor depth comes from public survey data (GEBCO/ETOPO, plus NOAA along many coasts). It works best for seas, bays and harbours; most lakes and rivers have no depth data.</p>
+        <p class="hint small">Depth is measured down from each lake's or sea's own surface. Surveyed depth comes from NOAA's DEM mosaic: the Great Lakes, US coasts and the lakes along them, and GEBCO/ETOPO ocean data worldwide. Most other lakes have no survey, so their bottom is estimated from the shoreline: deepest farthest from shore, down to the lake's known maximum depth (from Wikidata), or the depth you assume.</p>
       </div>
       <div class="pbase lat-only" id="pbaseBox">
         <label class="check"><input type="checkbox" id="pbOn"> <span><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span></label>

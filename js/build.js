@@ -15,6 +15,11 @@
  *   board[1] = solid backer (when N ≥ 2)
  *   board[k] = border rim ∪ (all features raised to layer ≥ k)
  *   Major roads can be raised higher than local streets for a hierarchy.
+ *
+ * Topographic style (s.style === 'topo') uses the blocks model, with the land
+ * itself as the feature that gets cut away: board[k] loses every area lower
+ * than its contour level, so higher ground stands on more boards. Water sits
+ * below the lowest land (flat, or in depth bands), and streets are engraved.
  */
 (function (root) {
   'use strict';
@@ -35,6 +40,10 @@
         roads_major: top, roads_minor: Math.max(lo, n - 1), roads_service: Math.max(lo, n - 1),
         paths: lo, rail: Math.max(lo, n - 1),
       };
+    }
+    if (style === 'topo') {
+      const e = 'engrave';
+      return { water: n >= 3 ? 1 : 'outline', parks: 'outline', roads_major: e, roads_minor: e, roads_service: e, paths: e, rail: e, buildings: e };
     }
     if (n <= 1) return { water: 'engrave', parks: 'engrave', roads_major: 'engrave', roads_minor: 'engrave', roads_service: 'engrave', paths: 'engrave', rail: 'engrave', buildings: 'engrave' };
     if (n === 2) return { water: 1, parks: 'engrave', roads_major: 1, roads_minor: 1, roads_service: 1, paths: 1, rail: 1, buildings: 'engrave' };
@@ -142,33 +151,109 @@
     };
     const isDepthMode = (cat) => typeof (s.cats[cat] && s.cats[cat].mode) === 'string' && s.cats[cat].mode.startsWith('depth:');
 
+    // water depth, measured down from each water body's own surface
+    const B = root.LMBathy;
+    let depthGrid = null, lakes = [];
+    if (data.bedGrid && geom.water && geom.water.length) {
+      onStatus && onStatus('Working out water depth…');
+      const sea = data.coast && data.coast.length ? G.intersect(G.seaFromCoastline(data.coast, s.W, s.H).sea, frame) : [];
+      const bodies = (data.waterBodies || []).filter((b) => b.name || b.maxDepth).map((b) => ({
+        name: b.name, maxDepth: b.maxDepth || null,
+        paths: G.unionEvenOdd(b.rings.map((r) => G.toC(r)).filter((r) => r.length >= 3)),
+      }));
+      const d = s.depth || {};
+      const df = B.depthField(data.bedGrid, geom.water, { sea, bodies, estimate: d.unknown !== 'flat', assumed: +d.assumed || 0 });
+      depthGrid = df.grid; lakes = df.lakes;
+    }
+
     // water depth bands: deeper water is cut down to lower layers
     const extraCuts = [];
     let depthInfo = null;
     if (isDepthMode('water') && geom.water && N > 1) {
       const T = depthOf('water');
-      depthInfo = { T, thresholds: [], max: 0 };
-      if (!data.depthGrid) {
+      depthInfo = { T, thresholds: [], max: 0, lakes };
+      if (!depthGrid) {
         warnings.push('Water-depth data is not loaded yet — press the build button to download it.');
       } else {
         onStatus && onStatus('Contouring water depth…');
-        const g0 = data.depthGrid;
-        const grid = root.LMBathy.blur(g0, Math.round(1.2 / Math.min(g0.cx, g0.cy)), 3);
-        const stats = root.LMBathy.depthStats(grid);
+        const grid = B.blur(depthGrid, Math.round(1.2 / Math.min(depthGrid.cx, depthGrid.cy)), 3);
+        const stats = B.depthStats(grid);
         const d = s.depth || {};
         const th = d.method === 'custom'
-          ? root.LMBathy.parseThresholds(d.custom).slice(0, T - 1)
-          : root.LMBathy.autoThresholds(stats, T, d.method === 'even' ? 'even' : 'balanced');
+          ? B.parseThresholds(d.custom).slice(0, T - 1)
+          : B.autoThresholds(stats, T, d.method === 'even' ? 'even' : 'balanced');
         depthInfo.max = stats.max;
         depthInfo.thresholds = th;
+        depthInfo.grid = grid;
         th.forEach((t, i) => {
-          const reg = G.intersect(root.LMBathy.regionBelow(grid, -t), geom.water);
+          const reg = G.intersect(B.regionBelow(grid, -t), geom.water);
           if (reg.length) extraCuts.push({ depth: T - 1 - i, geom: reg });
         });
-        if (stats.count < 20 || stats.max < 1) warnings.push('No sea-floor depth data for this area (depth data covers seas and oceans; most lakes and rivers have none). Water is cut as one level.');
-        else if (th.length < T - 1) warnings.push(`Only ${th.length + 1} distinct depth band${th.length ? 's' : ''} could be made here (max depth ≈ ${stats.max.toFixed(0)} m).`);
+        if (stats.count < 20 || stats.max < 1) {
+          warnings.push(d.unknown === 'flat'
+            ? 'No surveyed depth for this water, so it is cut as one level. Choose “Estimate from the shoreline” to give it depth bands.'
+            : 'No depth for this water: it isn’t surveyed, and no maximum depth is known. Type an assumed maximum depth to estimate it from the shoreline.');
+        } else if (th.length < T - 1) warnings.push(`Only ${th.length + 1} distinct depth band${th.length ? 's' : ''} could be made here (max depth ≈ ${stats.max.toFixed(0)} m).`);
       }
     }
+
+    // topographic relief: land below each contour level is cut out of the boards above it
+    const topo = s.style === 'topo';
+    const topoCuts = [];      // { k: first board it is cut from, geom }
+    const minorLines = {};    // layer → extra contour lines to score
+    let topoInfo = null;
+    if (topo) {
+      const T = s.topo || {};
+      const L0 = (s.cats.water && s.cats.water.on && geom.water && geom.water.length && depthOf('water')) || 0; // layers taken by water
+      const bands = N - L0; // land bands on layers L0+1 … N
+      topoInfo = { L0, bands, thresholds: [], min: 0, max: 0 };
+      if (!data.elevGrid) warnings.push('Elevation data is not loaded yet — press the build button to download it.');
+      else if (bands < 2) warnings.push(`Add more layers: the water uses ${L0 > 1 ? `layers 1–${L0}` : 'layer 1'}, which leaves ${bands < 1 ? 'nothing' : 'one layer'} for the land, so it can't show any hills.`);
+      else {
+        onStatus && onStatus('Contouring the land…');
+        const g0 = data.elevGrid;
+        const r = Math.round((T.smooth == null ? 1.5 : +T.smooth) / Math.min(g0.cx, g0.cy));
+        const grid = r >= 1 ? B.blur(g0, r, 3) : g0;
+        // elevation statistics over the land inside the map
+        const inMap = B.maskOf(inner, grid);
+        const wet = geom.water && geom.water.length ? B.maskOf(geom.water, grid) : null;
+        const vals = [];
+        for (let k = 0; k < grid.v.length; k++) if (inMap[k] && !(wet && wet[k])) vals.push(grid.v[k]);
+        vals.sort((a, b) => a - b);
+        if (vals.length) { topoInfo.min = vals[0]; topoInfo.max = vals[vals.length - 1]; }
+        const th = T.method === 'custom'
+          ? B.parseLevels(T.custom).filter((t) => t > topoInfo.min && t < topoInfo.max).slice(0, bands - 1)
+          : B.levelThresholds(vals, bands, T.method === 'even' ? 'even' : 'balanced');
+        topoInfo.thresholds = th;
+        th.forEach((t, i) => {
+          const reg = G.intersect(B.regionBelow(grid, t), inner);
+          if (reg.length) topoCuts.push({ k: L0 + 2 + i, geom: reg });
+        });
+        // finer contour lines, scored between the cut levels
+        const minor = Math.max(0, Math.min(6, T.minor | 0));
+        if (minor && th.length) {
+          const edges = [topoInfo.min, ...th, topoInfo.max];
+          for (let b = 0; b + 1 < edges.length; b++) {
+            const layer = L0 + 1 + b, lines = [];
+            for (let m = 1; m <= minor; m++) lines.push(...B.contourLines(grid, edges[b] + ((edges[b + 1] - edges[b]) * m) / (minor + 1)));
+            minorLines[layer] = (minorLines[layer] || []).concat(lines);
+          }
+        }
+        if (vals.length && topoInfo.max - topoInfo.min < 2) warnings.push('This area is almost flat, so the contour layers have little to show. Try a hillier area, or a larger one.');
+        else if (th.length < bands - 1) warnings.push(`Only ${th.length + 1} distinct height band${th.length ? 's' : ''} could be made here (${Math.round(topoInfo.min)}–${Math.round(topoInfo.max)} m), so the top layer${bands - th.length - 1 > 1 ? 's are' : ' is'} the same as the one below.`);
+      }
+      // the same finer lines through the depth bands
+      const minor = Math.max(0, Math.min(6, (s.topo || {}).minor | 0));
+      if (minor && depthInfo && depthInfo.grid && depthInfo.thresholds.length) {
+        const edges = [0, ...depthInfo.thresholds, depthInfo.max];
+        for (let b = 0; b + 1 < edges.length; b++) {
+          const layer = depthInfo.T - b, lines = [];
+          for (let m = 1; m <= minor; m++) lines.push(...B.contourLines(depthInfo.grid, -(edges[b] + ((edges[b + 1] - edges[b]) * m) / (minor + 1))));
+          minorLines[layer] = (minorLines[layer] || []).concat(lines);
+        }
+      }
+    }
+    if (depthInfo) delete depthInfo.grid;
 
     // placed icons
     const lattice = s.style === 'lattice';
@@ -185,6 +270,7 @@
       }
       for (const ic of icons.cut) if (ic.depth < k) holes = holes.concat(ic.geom);
       for (const ec of extraCuts) if (ec.depth < k) holes = holes.concat(ec.geom);
+      for (const tc of topoCuts) if (tc.k <= k) holes = holes.concat(tc.geom);
       holes = G.intersect(G.union(holes), inner);
       let board = G.difference(frame, holes);
       board = G.opening(board, s.minDetail / 2);
@@ -242,6 +328,12 @@
         }
         score = score.concat(outline);
       }
+      // topographic style: finer contour lines scored across this layer's visible band
+      if (minorLines[k] && minorLines[k].length) {
+        let area = G.offset(G.intersect(visible, inner), -0.3, 'miter');
+        if (topoInfo && !topoInfo.L0 && geom.water) area = G.difference(area, geom.water); // water isn't cut: land lines stop at its edge
+        score = score.concat(G.clipOpen(minorLines[k], area).filter((l) => l.length >= 2));
+      }
       const cut = boards[k].concat(pins);
       const w = wood && wood.layers[k];
       layers.push(w
@@ -254,17 +346,17 @@
       onStatus && onStatus('Shaping the printed base…');
       base = root.LMPrintBase.build({
         s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engrave,
-        textPaths: text.paths, depthGrid: data.depthGrid || null, pins,
+        textPaths: text.paths, depthGrid, pins,
       });
       warnings.push(...base.warnings);
       Object.assign(layers[0], { printed: true, engrave: [], score: [], outline: [], cut: [] });
     }
     const empty = lattice ? [] : layers.filter((l) => l.n > 1 && l.board.length <= 1 && s.border <= 0);
-    if (!lattice && N > 1 && !Object.keys(geom).some((c) => depthOf(c) !== null) && !(s.icons || []).some((i) => i.mode !== 'engrave')) {
+    if (!lattice && N > 1 && !topoCuts.length && !Object.keys(geom).some((c) => depthOf(c) !== null) && !(s.icons || []).some((i) => i.mode !== 'engrave')) {
       warnings.push('No feature is set to cut through any layer, so the upper layers are plain blanks. Assign at least one feature to a layer depth.');
     }
     if (empty.length) warnings.push('Some layers ended up with almost nothing cut out.');
-    return { frame, inner, layers, warnings, geom, depthInfo, base };
+    return { frame, inner, layers, warnings, geom, depthInfo, topoInfo, lakes, base };
   }
 
   /**

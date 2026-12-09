@@ -141,14 +141,13 @@
     const box = vertical ? G.rect(a0, -1, a1, across + 1) : G.rect(-1, a0, across + 1, a1);
     const inBand = G.intersect(open, box);
     // grid: columns run across the band, rows along the seam
-    let mask;
-    if (vertical) mask = raster(inBand, a0, -1, na, nl, cell);
-    else { // transpose: rasterise with x/y swapped
-      const sw = inBand.map((p) => p.map((q) => ({ X: q.Y, Y: q.X })));
-      mask = raster(sw, a0, -1, na, nl, cell);
-    }
+    const ras = (paths) => vertical ? raster(paths, a0, -1, na, nl, cell)
+      : raster(paths.map((p) => p.map((q) => ({ X: q.Y, Y: q.X }))), a0, -1, na, nl, cell); // transposed
+    const mask = ras(inBand);
+    // also keep clear of the blocks' edges: a join right at a corner shows, and meshes badly
+    const near = ras(G.offset(inBand, 0.75, 'round'));
     const cost = new Float32Array(na * nl);
-    for (let k = 0; k < cost.length; k++) cost[k] = mask[k] ? 40 : 1;
+    for (let k = 0; k < cost.length; k++) cost[k] = mask[k] ? 40 : near[k] ? 8 : 1;
     // gently prefer the middle of the band so seams don't hug the limits
     for (let j = 0; j < nl; j++) for (let i = 0; i < na; i++) cost[j * na + i] += 0.15 * Math.abs((i + 0.5) / na - 0.5);
     const path = cheapestPath(cost, na, nl) || [[Math.floor(na / 2), 0], [Math.floor(na / 2), nl - 1]];
@@ -253,7 +252,7 @@
           waterTop = (x, y) => seat - lo - (hi - lo) * Math.sqrt(Math.min(1, depthAt(x, y) / dMax));
           depthInfo = { max: dMax };
         } else {
-          warnings.push('No sea-floor depth data for this water (depth data covers seas and oceans; most lakes and rivers have none). The water is sunk to one level.');
+          warnings.push('No depth for this water: it isn’t surveyed, and no maximum depth is known (type an assumed depth under the water options, or choose to estimate it). The water is sunk to one level.');
         }
       }
     }
@@ -292,7 +291,8 @@
       for (const cell of cells) {
         const piece = G.intersect(cell.paths, area);
         if (!piece.length) continue;
-        const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? 30 : 8;
+        // flat areas stay whole (no seams); sloped water is split so its surface can follow the depth
+        const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? Infinity : 8;
         for (const chunk of M.subdivide(piece, sub)) {
           if (cell.solid) { M.extrude(meshFor(cell.key), chunk, cell.top, () => 0, dens); continue; }
           const under = (x, y) => cell.top(x, y) - skin;

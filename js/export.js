@@ -30,10 +30,26 @@
       if (n === N) return 'Top of the street lattice — the most important roads, standing tallest.';
       return 'Street lattice layer.';
     }
+    if (style === 'topo') {
+      if (N === 1) return 'The whole map on one board.';
+      if (n === 1) return 'Bottom board: the lowest ground (or the deepest water). Solid; everything else is glued onto it.';
+      if (n === N) return 'Top layer: the highest ground.';
+      return 'Contour layer: the ground above this layer\'s height.';
+    }
     if (N === 1) return 'The whole map on one board.';
     if (n === 1) return 'Bottom / backer board. Solid; everything else is glued onto it.';
     if (n === N) return 'Top layer — the city blocks you see on the surface.';
     return 'Middle layer.';
+  }
+
+  /** Instruction-sheet row: which heights each contour layer shows. */
+  function topoRow(result, s, N) {
+    const ti = s.style === 'topo' && result.topoInfo;
+    if (!ti || !ti.thresholds.length) return '';
+    const e = [ti.min, ...ti.thresholds, ti.max].map((v) => Math.round(v));
+    const rows = [];
+    for (let b = 0; b + 1 < e.length; b++) rows.push(`layer ${ti.L0 + 1 + b}: ${b === 0 ? `up to ${e[1]} m` : b === e.length - 2 ? `above ${e[b]} m` : `${e[b]}–${e[b + 1]} m`}`);
+    return `<tr><th>Heights</th><td>${rows.join(' · ')}<br><small>Land elevation: AWS Terrain Tiles (SRTM, USGS 3DEP and others).</small></td></tr>`;
   }
 
   // ---------- SVG ----------
@@ -312,6 +328,9 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
         how = t.length
           ? `Depth bands: shallow water (0–${t[0]} m) cut to layer ${T}` + t.map((d, i) => `, deeper than ${d} m cut to layer ${T - 1 - i}`).join('') + (di.max ? ` (deepest ≈ ${Math.round(di.max)} m)` : '')
           : `Cut away down to layer ${T} (no depth data was available here)`;
+        if (t.length && di.lakes && di.lakes.length) {
+          how += '<br><small>' + di.lakes.map((L) => `${esc(L.name || (L.sea ? 'Sea' : 'Unnamed water'))}: ${L.how === 'surveyed' ? `surveyed depth (${L.src === 'noaa' ? 'NOAA NCEI' : 'AWS Terrain Tiles'})` : L.how === 'estimated' ? `estimated from the shoreline, ${Math.round(L.max)} m deep${L.src === 'wikidata' ? ' (Wikidata)' : ' (assumed)'}` : 'no depth known'}`).join(' · ') + '</small>';
+        }
       } else if (c.mode === 'outline') how = 'Outline lightly scored (blue) where it is visible';
       else if (s.style === 'lattice') how = `Raised: wood piece on layer${Math.min(Math.max(c.mode, N >= 2 ? 2 : 1), N) > 2 ? `s 2–${Math.min(c.mode, N)}` : ` ${Math.min(Math.max(c.mode, N >= 2 ? 2 : 1), N)}`}`;
       else how = `Cut away down to layer ${Math.min(c.mode, N - 1)}${c.shade ? ' (and engraved there for shading)' : ''}`;
@@ -342,7 +361,8 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 <h2>At a glance</h2>
 <table>
 <tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : 'rectangle'}</td></tr>
-<tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : 'Layered city blocks — streets and water are cut away'}</td></tr>
+<tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : s.style === 'topo' ? 'Topographic — each layer is the land above one height' : 'Layered city blocks — streets and water are cut away'}</td></tr>
+${topoRow(result, s, N)}
 <tr><th>Layers</th><td>${base ? `A 3D-printed base plus ${N - 1} board${N > 2 ? 's' : ''}` : `${N} board${N > 1 ? 's' : ''}`} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>
 ${materialRows(s, N)}
 <tr><th>Area shown</th><td>${esc(meta.areaText || '')}<br><small>Centre ${esc(meta.center || '')}</small></td></tr>
