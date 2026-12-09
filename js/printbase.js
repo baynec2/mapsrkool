@@ -345,12 +345,29 @@
 
   const tileName = (base, t) => (base.tiles.length > 1 ? `base-tile-${t.n}-of-${base.tiles.length}` : 'base');
 
+  /**
+   * AMS slot per colour part, the same in every tile: parts that share a colour share
+   * a slot, numbered in the order of PARTS (land first).
+   */
+  function slots(base) {
+    const used = new Set(base.tiles.flatMap((t) => t.parts.map((p) => p.key)));
+    const byColor = new Map(), out = {};
+    for (const def of PARTS) {
+      if (!used.has(def.key)) continue;
+      const c = String(base.colors[def.key]).toUpperCase();
+      if (!byColor.has(c)) byColor.set(c, byColor.size + 1);
+      out[def.key] = byColor.get(c);
+    }
+    return out;
+  }
+
   /** Add the print files to a ZIP folder; returns the file names for the instructions. */
   async function addToZip(folder, base, meta, onStatus) {
     const files = [];
+    const slot = slots(base);
     for (const t of base.tiles) {
       onStatus && onStatus(`Writing printed base${base.tiles.length > 1 ? ` tile ${t.n} of ${base.tiles.length}` : ''}…`);
-      const parts = atOrigin(t);
+      const parts = atOrigin(t).map((p) => Object.assign(p, { slot: slot[p.key] }));
       const nm = tileName(base, t);
       folder.file(`print/${nm}.3mf`, await root.LMPrint.threeMF(parts, `${meta.place} - ${nm.replace(/-/g, ' ')}`));
       folder.file(`print/stl/${nm}-single-colour.stl`, root.LMPrint.stl(parts, nm));
@@ -389,5 +406,5 @@
     return out.join('');
   }
 
-  root.LMPrintBase = { DEFAULTS, PARTS, build, addToZip, previewSVG, tileName, planTiles, findSeam };
+  root.LMPrintBase = { DEFAULTS, PARTS, build, addToZip, previewSVG, tileName, planTiles, findSeam, slots };
 })(typeof window !== 'undefined' ? window : globalThis);

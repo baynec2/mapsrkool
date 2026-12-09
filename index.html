@@ -144,6 +144,9 @@
       </div>
       <div class="pbase lat-only" id="pbaseBox">
         <label class="check"><input type="checkbox" id="pbOn"> <span><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span></label>
+        <button type="button" class="link wood-btn" id="woodBtn">Make a base for wood you've already cut…</button>
+        <input type="file" id="woodFile" accept=".zip,application/zip" hidden>
+        <div class="wood-note" id="woodNote" hidden></div>
         <div id="pbFields">
           <p class="hint small">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
           <label class="field">Printer
@@ -222,6 +225,8 @@
               <option value="alfaslab">Alfa Slab (heavy slab)</option>
               <option value="pacifico">Pacifico (script)</option>
               <option value="spacemono">Space Mono (typewriter)</option>
+              <option value="bigshoulders">Big Shoulders Stencil (no loose centres)</option>
+              <option value="saira">Saira Stencil (bold, no loose centres)</option>
             </select>
           </label>
         </div>

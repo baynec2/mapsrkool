@@ -170,11 +170,72 @@
     }
     return out;
   }
+  /** Polygons rebuilt so no ring touches itself or another at a point (those weld into non-manifold edges). */
+  function strictlySimple(paths) {
+    const c = new G.CL.Clipper();
+    c.StrictlySimple = true;
+    c.AddPaths(paths, G.CL.PolyType.ptSubject, true);
+    const out = new G.CL.Paths();
+    c.Execute(G.CL.ClipType.ctUnion, out, G.CL.PolyFillType.pftNonZero, G.CL.PolyFillType.pftNonZero);
+    return out;
+  }
+
+  /**
+   * Make a triangulation watertight. tris are CCW index triples into pts. Where a
+   * polygon vertex lies on another triangle's edge (a "T-junction", common where
+   * streets line up exactly) the two sides don't share an edge, and slicers report
+   * open edges. Split those triangles at the vertices so every inner edge is shared.
+   */
+  function weldTJunctions(pts, tris, ringEdges) {
+    const cell = 1;
+    const grid = new Map();
+    const key = (x, y) => Math.floor(x / cell) + ',' + Math.floor(y / cell);
+    pts.forEach(([x, y], i) => { const k = key(x, y); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
+    for (let iter = 0; iter < 12; iter++) {
+      const E = new Set();
+      for (const t of tris) for (let e = 0; e < 3; e++) E.add(t[e] + '_' + t[(e + 1) % 3]);
+      let changed = false;
+      const next = [];
+      for (const t of tris) {
+        let split = null;
+        for (let e = 0; e < 3 && !split; e++) {
+          const a = t[e], b = t[(e + 1) % 3];
+          if (E.has(b + '_' + a) || ringEdges.has(a + '_' + b)) continue;
+          const [ax, ay] = pts[a], [bx, by] = pts[b];
+          const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+          if (L2 < 1e-12) continue;
+          const on = [];
+          const x0 = Math.floor(Math.min(ax, bx) / cell), x1 = Math.floor(Math.max(ax, bx) / cell);
+          const y0 = Math.floor(Math.min(ay, by) / cell), y1 = Math.floor(Math.max(ay, by) / cell);
+          for (let gx = x0; gx <= x1; gx++) for (let gy = y0; gy <= y1; gy++) {
+            for (const v of grid.get(gx + ',' + gy) || []) {
+              if (v === a || v === b) continue;
+              const [px, py] = pts[v];
+              const u = ((px - ax) * dx + (py - ay) * dy) / L2;
+              if (u <= 1e-9 || u >= 1 - 1e-9) continue;
+              const cr = (px - ax) * dy - (py - ay) * dx;
+              if (cr * cr / L2 < 1e-10) on.push([u, v]); // within 0.01 µm of the edge
+            }
+          }
+          if (on.length) split = { e, on: on.sort((p, q) => p[0] - q[0]).map((p) => p[1]) };
+        }
+        if (!split) { next.push(t); continue; }
+        changed = true;
+        const a = t[split.e], b = t[(split.e + 1) % 3], c = t[(split.e + 2) % 3];
+        const chain = [a, ...split.on, b];
+        for (let k = 0; k + 1 < chain.length; k++) next.push([chain[k], chain[k + 1], c]);
+      }
+      tris = next;
+      if (!changed) break;
+    }
+    return tris;
+  }
+
   /** Extrude each component between bottom(x,y) and top(x,y). */
   function extrude(m, paths, top, bottom, dens) {
     const T = THREE();
     let n = 0;
-    for (const c of G.components(paths)) {
+    for (const c of G.components(strictlySimple(paths))) {
       if (c.area < 0.02) continue;
       let outer = densify(G.fromC(c.outer), dens);
       let holes = c.holes.map((h) => densify(G.fromC(h), dens)).filter((h) => h.length >= 3);
@@ -182,16 +243,26 @@
       holes = holes.map((h) => (G.signedArea(h) > 0 ? h.reverse() : h));
       const faces = T.ShapeUtils.triangulateShape(outer.map(([x, y]) => new T.Vector2(x, y)), holes.map((h) => h.map(([x, y]) => new T.Vector2(x, y))));
       const all = outer.concat(...holes);
+      // orient every triangle CCW and drop slivers with no area
+      let tris = [];
+      for (const [a, b, c2] of faces) {
+        const A = all[a], B = all[b], C = all[c2];
+        const cr = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]);
+        if (Math.abs(cr) < 1e-12) continue;
+        tris.push(cr > 0 ? [a, b, c2] : [a, c2, b]);
+      }
+      const ringEdges = new Set();
+      let off = 0;
+      for (const r of [outer, ...holes]) {
+        for (let k = 0; k < r.length; k++) ringEdges.add((off + k) + '_' + (off + ((k + 1) % r.length)));
+        off += r.length;
+      }
+      tris = weldTJunctions(all, tris, ringEdges);
       m.shell();
       const tp = all.map(([x, y]) => m.v(x, y, top(x, y)));
       const bt = all.map(([x, y]) => m.v(x, y, bottom(x, y)));
-      for (const [a, b, c2] of faces) {
-        const A = all[a], B = all[b], C = all[c2];
-        const ccw = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]) >= 0;
-        if (ccw) { m.t(tp[a], tp[b], tp[c2]); m.t(bt[a], bt[c2], bt[b]); }
-        else { m.t(tp[a], tp[c2], tp[b]); m.t(bt[a], bt[b], bt[c2]); }
-      }
-      let off = 0;
+      for (const [a, b, c2] of tris) { m.t(tp[a], tp[b], tp[c2]); m.t(bt[a], bt[c2], bt[b]); }
+      off = 0;
       for (const r of [outer, ...holes]) {
         for (let k = 0; k < r.length; k++) {
           const a = off + k, b = off + ((k + 1) % r.length);
@@ -357,8 +428,8 @@
     const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const f = (v) => (Math.round(v * 1000) / 1000).toString();
     const out = [];
-    out.push('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">');
-    out.push(`<metadata name="Title">${esc(title)}</metadata><metadata name="Application">mapsrkool</metadata>`);
+    out.push('<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:BambuStudio="http://schemas.bambulab.com/package/2021">');
+    out.push(`<metadata name="Title">${esc(title)}</metadata><metadata name="Application">mapsrkool</metadata><metadata name="BambuStudio:3mfVersion">1</metadata>`);
     out.push('<resources><basematerials id="1">');
     for (const p of parts) out.push(`<base name="${esc(p.name)}" displaycolor="${p.color.toUpperCase()}FF"/>`);
     out.push('</basematerials>');
@@ -382,6 +453,17 @@
     z.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>');
     z.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
     z.file('3D/3dmodel.model', out.join('\n'));
+    // Bambu Studio / OrcaSlicer: name each part and give it its own filament slot, so the
+    // colours arrive already separated (other slicers ignore this file)
+    const slot = new Map();
+    for (const p of parts) if (!slot.has(p.color.toUpperCase())) slot.set(p.color.toUpperCase(), slot.size + 1);
+    const slotOf = (p) => p.slot || slot.get(p.color.toUpperCase());
+    const cfg = ['<?xml version="1.0" encoding="UTF-8"?>', '<config>', `  <object id="${top}">`, `    <metadata key="name" value="${esc(title)}"/>`, '    <metadata key="extruder" value="1"/>'];
+    parts.forEach((p, i) => {
+      cfg.push(`    <part id="${i + 2}" subtype="normal_part">`, `      <metadata key="name" value="${esc(p.name)}"/>`, `      <metadata key="extruder" value="${slotOf(p)}"/>`, '    </part>');
+    });
+    cfg.push('  </object>', '</config>');
+    z.file('Metadata/model_settings.config', cfg.join('\n'));
     return z.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   }
 

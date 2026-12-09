@@ -21,6 +21,8 @@
     alfaslab: 'Alfa Slab One',
     pacifico: 'Pacifico',
     spacemono: 'Space Mono',
+    bigshoulders: 'Big Shoulders Stencil',
+    saira: 'Saira Stencil One',
   };
   const cache = {};
 

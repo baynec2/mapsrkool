@@ -12,6 +12,9 @@
   const G = root.LMGeom;
   const HAIR_MM = 0.0254; // 0.001 in — Epilog's vector-line threshold
   const COLORS = { cut: '#FF0000', score: '#0000FF', engrave: '#000000' };
+  // Blank margin around the artwork on every page. Print drivers (Inkscape → Epilog) drop
+  // lines that sit exactly on the page edge, so the outer cut must not touch it.
+  const MARGIN = 5;
 
   const f3 = (v) => (Math.round(v * 1000) / 1000).toString();
 
@@ -45,18 +48,21 @@
     return d;
   }
 
+  /** opts.only: 'engrave' | 'score' | 'cut' to write just one operation (same page, so the files line up). */
   function layerSVG(layer, s, opts) {
     const { W, H } = s;
     const o = opts || {};
+    const want = (op) => !o.only || o.only === op;
+    const M = MARGIN;
     const parts = [];
     parts.push(`<?xml version="1.0" encoding="UTF-8"?>`);
-    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f3(W)}mm" height="${f3(H)}mm" viewBox="0 0 ${f3(W)} ${f3(H)}">`);
+    parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f3(W + 2 * M)}mm" height="${f3(H + 2 * M)}mm" viewBox="${-M} ${-M} ${f3(W + 2 * M)} ${f3(H + 2 * M)}">`);
     parts.push(`<title>${o.title || 'mapsrkool layer'}</title>`);
-    if (layer.engrave.length)
+    if (want('engrave') && layer.engrave.length)
       parts.push(`<g id="ENGRAVE_raster_black"><path fill="${COLORS.engrave}" fill-rule="evenodd" stroke="none" d="${svgPathData(layer.engrave, H, true)}"/></g>`);
-    if (layer.score.length)
+    if (want('score') && layer.score.length)
       parts.push(`<g id="SCORE_vector_blue"><path fill="none" stroke="${COLORS.score}" stroke-width="${HAIR_MM}" d="${svgPathData(layer.score, H, false)}"/></g>`);
-    parts.push(`<g id="CUT_vector_red"><path fill="none" stroke="${COLORS.cut}" stroke-width="${HAIR_MM}" d="${svgPathData(layer.cut, H, true)}"/></g>`);
+    if (want('cut')) parts.push(`<g id="CUT_vector_red"><path fill="none" stroke="${COLORS.cut}" stroke-width="${HAIR_MM}" d="${svgPathData(layer.cut, H, true)}"/></g>`);
     parts.push('</svg>');
     return parts.join('\n');
   }
@@ -171,7 +177,7 @@
         if (closed) c.push('h');
       }
     };
-    c.push('q', `${k.toFixed(6)} 0 0 ${k.toFixed(6)} 0 0 cm`, '1 J 1 j');
+    c.push('q', `${k.toFixed(6)} 0 0 ${k.toFixed(6)} ${(MARGIN * k).toFixed(4)} ${(MARGIN * k).toFixed(4)} cm`, '1 J 1 j');
     if (layer.engrave.length) { c.push('0 0 0 rg'); pathOps(layer.engrave, true); c.push('f*'); }
     if (layer.score.length) { c.push('0 0 1 RG', `${HAIR_MM} w`); pathOps(layer.score, false); c.push('S'); }
     c.push('1 0 0 RG', `${HAIR_MM} w`); pathOps(layer.cut, true); c.push('S');
@@ -180,7 +186,7 @@
   }
 
   async function layerPDF(layer, s, title) {
-    const wPt = (s.W * 72) / 25.4, hPt = (s.H * 72) / 25.4;
+    const wPt = ((s.W + 2 * MARGIN) * 72) / 25.4, hPt = ((s.H + 2 * MARGIN) * 72) / 25.4;
     const raw = enc.encode(pdfContent(layer));
     const z = await deflate(raw);
     const chunks = [];
@@ -265,16 +271,18 @@
     const nT = base.tiles.length, z = base.z, P = base.settings;
     const names = { land: 'Land & plate', water: 'Water', parks: 'Parks', buildings: 'Buildings', streets: 'Streets on the base', title: 'Title', icons: 'Icons' };
     const used = [...new Set(base.tiles.flatMap((t) => t.parts.map((p) => p.key)))];
-    const colourRows = used.map((k) => `<tr><td><span class="sw" style="background:${base.colors[k]}"></span>${names[k]}</td><td>${k === 'land' ? 'Most of the plate, and everything below the coloured top' : 'Top ' + f3(z.skin) + ' mm'}</td></tr>`).join('');
+    const slot = root.LMPrintBase.slots(base);
+    const colourRows = used.slice().sort((a, b) => slot[a] - slot[b]).map((k) => `<tr><td><b>${slot[k]}</b></td><td><span class="sw" style="background:${base.colors[k]}"></span>${names[k]}</td><td>${k === 'land' ? 'Most of the plate, and everything below the coloured top' : 'Top ' + f3(z.skin) + ' mm'}</td></tr>`).join('');
+    const nSlots = Math.max(...Object.values(slot));
     const tileRows = (files.base || []).map(({ tile, mf }) => `<tr><td><b>${tile.n}</b></td><td><code>${mf}</code></td><td>${f3(tile.bbox.x1 - tile.bbox.x0)} × ${f3(tile.bbox.y1 - tile.bbox.y0)} mm${nT > 1 ? `, column ${tile.col}, row ${tile.row} (from the bottom left)` : ''}</td></tr>`).join('');
     return `<h2>Printing the base</h2>
 <p>Layer 1 is 3D-printed in colour instead of cut. The colours show through the gaps between the wooden streets. The city blocks stand ${f3(z.recess)} mm above the flat seat the wood rests on, so the lattice drops into place${base.regions.water && P.water !== 'level' ? `, and the water sits lower than the streets${base.depthInfo ? `, deeper where the real sea floor is deeper (down to ${Math.round(base.depthInfo.max)} m)` : ''}` : ''}.</p>
 <table><tr><th>Tile</th><th>File</th><th>Size</th></tr>${tileRows}</table>
 ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} tiles. The joins follow the streets: ${Math.round(base.hidden * 100)}% of their length is hidden under the wood. <code>print/base-layout.svg</code> shows where each tile goes.</p><div class="preview"><img src="print/base-layout.svg" style="width:100%" alt="layout of the base tiles"></div>` : ''}
-<table><tr><th>Colour</th><th>Where</th></tr>${colourRows}</table>
+<table><tr><th>Filament</th><th>Colour</th><th>Where</th></tr>${colourRows}</table>
 <ol>
-<li>Open ${nT > 1 ? 'each tile’s' : 'the'} <code>.3mf</code> in Bambu Studio, OrcaSlicer or PrusaSlicer. It loads as one object with a part per colour.</li>
-<li>Expand the object in the object list and give each part its AMS filament. Leave the parts where they are, and don't use “Split to objects”.</li>
+<li>Load ${nSlots === 1 ? 'the filament' : `the ${nSlots} filaments`} into your AMS in the order above (filament 1 in slot 1, and so on), and sync the AMS in Bambu Studio so its filament list matches.</li>
+<li>Open ${nT > 1 ? 'each tile’s' : 'the'} <code>.3mf</code> in Bambu Studio or OrcaSlicer. It loads as one object with a named part per colour, already set to filaments 1–${nSlots}${nT > 1 ? ', the same in every tile' : ''}. Expand the object in the object list to check. Leave the parts where they are, and don't use “Split to objects”. (PrusaSlicer loads the parts too, but you assign the filaments yourself.)</li>
 <li>Print with <b>0.2 mm layers</b>: every height in the model is a multiple of 0.2 mm, so the colours change cleanly. Use 2–3 walls and 15% infill; no supports are needed.</li>
 <li>Filament only changes in the top ${f3(z.top - Math.min(z.seat, z.waterLow == null ? z.seat : z.waterLow) + z.skin)} mm, so purge waste stays low. Matte filament looks best next to wood.</li>
 </ol>
@@ -339,12 +347,14 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 ${materialRows(s, N)}
 <tr><th>Area shown</th><td>${esc(meta.areaText || '')}<br><small>Centre ${esc(meta.center || '')}</small></td></tr>
 ${s.label && s.label.on && (s.label.title || (s.label.showSub && s.label.sub)) ? `<tr><th>Title</th><td>“${esc(s.label.title)}”${s.label.showSub && s.label.sub ? ` / “${esc(s.label.sub)}”` : ''} — ${s.label.mode === 'cut' && N >= 2 ? 'cut out of the upper layers so the bottom layer shows through the letters (keep the loose centres of letters like O and A and glue them back in place)' : 'engraved on the top layer'}</td></tr>` : ''}
+${s.wood ? `<tr><th>Wood</th><td>Already cut, from <code>${esc(s.wood.name)}</code>. The wooden layer files here are copies of that ZIP's; only the printed base is new.</td></tr>` : ''}
 ${s.border > 0 ? `<tr><th>Border</th><td>${s.border} mm solid rim on every layer (keeps the pieces lined up)</td></tr>` : ''}
 </table>
 <div class="preview"><img src="preview.svg" style="width:100%" alt="preview of the finished map"></div>
 
 <h2>The files</h2>
-<p>Each board is one file. <b>Use the PDF files</b> (folder <code>pdf/</code>) — they import cleanly into the Epilog Software Suite. The <code>svg/</code> folder has identical copies if you prefer SVG (or want to edit in Inkscape/Illustrator). Every file is already at its real, final size: <b>do not scale it when importing.</b></p>
+<p>Each board is one file. <b>Use the PDF files</b> (folder <code>pdf/</code>) — they import cleanly into the Epilog Software Suite. The <code>svg/</code> folder has identical copies if you prefer SVG (or want to edit in Inkscape/Illustrator). Every file is already at its real, final size: <b>do not scale it when importing.</b> Each page is ${f3(s.W + 2 * MARGIN)} × ${f3(s.H + 2 * MARGIN)} mm: the ${f3(s.W)} × ${f3(s.H)} mm map plus a ${MARGIN} mm blank margin, so no line touches the page edge.</p>
+<p>The <code>by-operation/</code> folder has each layer split into separate files: <code>_1-engrave</code>, <code>_2-score</code> and <code>_3-cut</code> (only the ones that layer needs). Every one uses the same page, so they line up exactly. Use them with Inkscape and the Epilog print driver (see below).</p>
 <table><tr><th>#</th><th>File</th><th>What it is</th><th>Laser operations (in order)</th></tr>${rows}</table>
 ${files.sheet ? `<p><b>Bonus:</b> <code>${files.sheet}</code> puts all ${files.sheetN || N} ${result.base ? 'wooden ' : ''}layers side by side on one ${f3(files.sheetW)} × ${f3(files.sheetH)} mm sheet, if you'd rather cut everything from one board in a single job.</p>` : ''}
 
@@ -372,7 +382,14 @@ ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D mode
 <li>Position the job on the bed, print, and wait for it to finish <b>before moving anything</b>. Lift the pieces out together so they stay in their arrangement.</li>
 <li>Repeat for each remaining layer file, in order.</li>
 </ol>
-<div class="note"><b>Using Illustrator, CorelDRAW or Inkscape + the Epilog print driver instead?</b> Open the PDF (or SVG), check the document is ${f3(s.W)} × ${f3(s.H)} mm, then Print → Epilog Engraver. In the Epilog Dashboard choose job type <b>Combined</b>, and use <b>Color Mapping</b> to assign red = cut, blue = light vector, black = engrave. The lines are 0.001″ hairlines, which the driver treats as vectors.</div>
+<h2>Cutting it from Inkscape with the Epilog print driver</h2>
+<p>In a raster (engrave) job the driver engraves <i>everything</i> on the page, cut lines included. So send each operation as its own job, using the files in <code>by-operation/</code>, without moving the board in between:</p>
+<ol>
+<li>Open <code>by-operation/…_1-engrave.svg</code> in Inkscape. Check <b>Document Properties</b> shows ${f3(s.W + 2 * MARGIN)} × ${f3(s.H + 2 * MARGIN)} mm and don't move or resize anything. Print → Epilog Engraver, job type <b>Raster</b> (Engrave), with your engrave settings.</li>
+<li>Without moving the board, open <code>…_2-score.svg</code> (if that layer has one) and print it as a <b>Vector</b> job with low power, just enough to mark.</li>
+<li>Open <code>…_3-cut.svg</code> and print it as a <b>Vector</b> job with your cut settings for ${s.thickness} mm material.</li>
+</ol>
+<p>Because every file has the same page size and the same blank margin, the jobs land in the same place on the bed. Use the same print position (e.g. top-left) for all three. If your driver does offer <b>Combined</b> mode with <b>Color Mapping</b> (red = cut, blue = light vector, black = engrave), you can print the single file from <code>svg/</code> instead.</p>
 <div class="note"><b>Speeds/power:</b> start from Epilog's recommended settings for your wattage and wood, and do a small test cut first. Thin pieces (narrow city blocks) can char easily — a little extra speed with air assist on helps.</div>
 
 ${base ? printSection(base, s, files) : ''}
@@ -404,11 +421,14 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
       const title = `${meta.place || 'mapsrkool'} - layer ${l.n} of ${N}`;
       folder.file(`pdf/${name}.pdf`, await layerPDF(l, s, title));
       folder.file(`svg/${name}.svg`, layerSVG(l, s, { title: esc(title) }));
+      // one file per operation, for print drivers that can't split by colour
+      const ops = [[1, 'engrave', l.engrave.length], [2, 'score', l.score.length], [3, 'cut', true]].filter(([, , has]) => has);
+      for (const [i, op] of ops) folder.file(`by-operation/${name}_${i}-${op}.svg`, layerSVG(l, s, { title: esc(`${title} - ${op}`), only: op }));
     }
     const cutLayers = result.layers.filter((l) => !l.printed);
     const NC = cutLayers.length;
     if (NC > 1 && s.bed) {
-      const lay = sheetLayout(s, NC, s.bed);
+      const lay = sheetLayout(s, NC, { w: s.bed.w - 2 * MARGIN, h: s.bed.h - 2 * MARGIN });
       if (lay) {
         const sheet = sheetLayers({ layers: cutLayers }, s, lay);
         const ss = Object.assign({}, s, { W: lay.w, H: lay.h });
@@ -436,5 +456,20 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
     return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   }
 
-  root.LMExport = { MATERIALS, SCHEMES, schemeMaterials, isDark, layerColor, layerSVG, previewSVG, laserViewSVG, layerPDF, buildZip, layerName, sheetLayout, readme };
+  /**
+   * Read a layer file this app wrote back into paths (mm, y up): { cut, score, engrave, board }.
+   * H is the map height; the coordinates are map coordinates whatever margin the page has.
+   */
+  function parseLayerSVG(text, H) {
+    const group = (id) => { const m = text.match(new RegExp(`id="${id}"><path[^>]* d="([^"]*)"`)); return m ? m[1] : ''; };
+    const paths = (d) => d.split('M').filter((t) => t.trim()).map((sp) => G.toC(sp.replace(/Z/g, '').split('L').map((p) => {
+      const [x, y] = p.trim().split(/\s+/).map(Number);
+      return [x, H - y];
+    }))).filter((p) => p.length >= 2);
+    const cut = paths(group('CUT_vector_red')), score = paths(group('SCORE_vector_blue')), engrave = paths(group('ENGRAVE_raster_black'));
+    const closed = cut.filter((p) => p.length >= 3);
+    return { cut, score, engrave, board: G.union(closed, [], G.CL.PolyFillType.pftEvenOdd) };
+  }
+
+  root.LMExport = { parseLayerSVG, MATERIALS, SCHEMES, schemeMaterials, isDark, layerColor, layerSVG, previewSVG, laserViewSVG, layerPDF, buildZip, layerName, sheetLayout, readme };
 })(typeof window !== 'undefined' ? window : globalThis);

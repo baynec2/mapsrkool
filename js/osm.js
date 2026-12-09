@@ -94,6 +94,8 @@
             const msg = (text.match(/<p><strong[^>]*>Error<\/strong>:([^<]*)/) || [])[1];
             throw new Error(msg ? msg.trim() : 'server busy (non-JSON reply)');
           }
+          // some servers answer 200 with an error object (rate limits, blocks): try the next mirror
+          if (json.error || !Array.isArray(json.elements)) throw new Error(String(json.error || 'no map data in the reply').slice(0, 120));
           if (json.remark && /timed out|out of memory|runtime error/i.test(json.remark)) {
             throw new Error('area too large for the server: ' + json.remark.slice(0, 120));
           }

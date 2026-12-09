@@ -202,6 +202,9 @@
     warnings.push(...text.warnings);
     const textCut = text.paths.length && s.label.mode === 'cut' && N >= 2;
     if (textCut) for (let k = 2; k <= N; k++) boards[k] = G.difference(boards[k], text.paths);
+    // wood that was already cut (read back from an earlier ZIP): use it exactly as cut
+    const wood = lattice && s.wood ? s.wood : null;
+    if (wood) for (let k = 2; k <= N; k++) if (wood.layers[k]) boards[k] = wood.layers[k].board;
 
     const layers = [];
     for (let k = 1; k <= N; k++) {
@@ -240,7 +243,10 @@
         score = score.concat(outline);
       }
       const cut = boards[k].concat(pins);
-      layers.push({ n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]) });
+      const w = wood && wood.layers[k];
+      layers.push(w
+        ? { n: k, board: boards[k], visible, cut: w.cut, score: w.score, outline: [], engrave: w.engrave, pieces: countPieces(boards[k]), fromZip: true }
+        : { n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]) });
     }
     // 3D-printed backer: layer 1 becomes a coloured plate instead of a board
     let base = null;

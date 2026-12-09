@@ -141,7 +141,11 @@
     return { x: (size.x - w) / 2, y: (size.y - h) / 2, w, h };
   }
   let lastBBox = null;
+  // Wood that was already cut, read back from an earlier ZIP: { name, bbox, W, H, N, layers: {k: {board, cut, score, engrave}} }.
+  // While it's set the frame is locked to that ZIP's area and the wooden layers come from its files.
+  let wood = null;
   function frameBBox() {
+    if (wood) return wood.bbox;
     const size = map.getSize();
     if (!$('mapWrap').classList.contains('on') || size.x < 50 || size.y < 50) return lastBBox;
     const r = frameRect();
@@ -223,6 +227,10 @@
     markStale();
   }
   map.on('move zoom resize', drawFrame);
+  // moving the map by hand leaves the locked area of an earlier ZIP's wood
+  let fittingWood = false;
+  map.on('dragstart', () => wood && clearWood('You moved the map, so it no longer matches the wood from the ZIP.'));
+  map.on('zoomstart', () => wood && !fittingWood && clearWood('You zoomed the map, so it no longer matches the wood from the ZIP.'));
   map.on('moveend', () => {
     if (st.label.on && st.label.subMode === 'auto') { ovCenter = areaInfo().center; drawFrame(); renderLabelUI(); }
     const c = map.getCenter();
@@ -683,6 +691,71 @@
   });
   map.on('zoomend', renderIcons);
 
+  // ---------------- base for wood that's already cut ----------------
+  function renderWoodNote() {
+    const n = $('woodNote');
+    n.hidden = !wood;
+    if (!wood) return;
+    n.innerHTML = `Using the wood from <b>${wood.name.replace(/[<>&]/g, '')}</b>: the map area, size and street layers are locked to what you cut. Base colours, water and fit still apply. <button type="button" class="link" id="woodStop">Stop</button>`;
+    $('woodStop').onclick = () => clearWood('Back to designing a new map.');
+  }
+  function clearWood(msg) {
+    if (!wood) return;
+    wood = null;
+    lastBBox = null;
+    renderWoodNote();
+    if (msg) setStatus(msg);
+    drawFrame(); markStale();
+  }
+  async function loadWoodZip(file) {
+    try {
+      setStatus('Reading ' + file.name + '…');
+      const zip = await JSZip.loadAsync(file);
+      const names = Object.keys(zip.files);
+      const sj = names.find((f) => /(^|\/)settings\.json$/.test(f));
+      if (!sj) throw new Error('That ZIP has no settings.json. Pick a ZIP downloaded from mapsrkool.');
+      const { meta, settings: s } = JSON.parse(await zip.file(sj).async('string'));
+      if (!meta || !meta.bbox || !s || s.kind === 'print') throw new Error('That ZIP is not a laser-cut map from mapsrkool.');
+      if (s.style !== 'lattice' || !(s.layers >= 2)) throw new Error('A printed base only works with the street lattice style and at least 2 layers, and that ZIP is a different design.');
+      const layers = {};
+      for (const f of names) {
+        const m = f.match(/(^|\/)svg\/Layer-(\d+)-of-(\d+)_[a-z]+\.svg$/);
+        if (!m || +m[2] < 2 || +m[3] !== s.layers) continue;
+        layers[+m[2]] = LMExport.parseLayerSVG(await zip.file(f).async('string'), s.H);
+      }
+      if (!layers[2] || !layers[2].board.length) throw new Error('That ZIP has no layer 2 file to fit the base to.');
+      // the design that was cut
+      for (const k of ['W', 'H', 'shape', 'border', 'layers', 'thickness', 'widthScale', 'minDetail', 'guides', 'style', 'minStrip', 'looseMin']) if (s[k] != null) st[k] = s[k];
+      if (Array.isArray(s.materials)) st.materials = s.materials.slice();
+      st.pins = !!(s.pins && s.pins.on);
+      if (s.cats) st.cats = JSON.parse(JSON.stringify(s.cats));
+      if (s.depth) st.depth = Object.assign({}, s.depth);
+      if (s.label) st.label = Object.assign({}, st.label, s.label);
+      st.icons = (s.icons || []).map((ic, i) => ({ id: 'z' + i + Date.now().toString(36), lat: ic.lat, lng: ic.lng, type: ic.type, size: ic.size, mode: ic.mode }));
+      // the base: keep the fit it was made with, if it had one
+      if (s.printBase) st.printBase = Object.assign(st.printBase, JSON.parse(JSON.stringify(s.printBase)), { colors: Object.assign({}, st.printBase.colors, s.printBase.colors || {}) });
+      st.printBase.on = true;
+      st.units = 'mm';
+      if (meta.place) place = meta.place;
+      wood = { name: file.name, bbox: Object.assign({}, meta.bbox, { wh: s.W / s.H }), W: s.W, H: s.H, N: s.layers, shape: s.shape, layers };
+      result = null; built = null;
+      if (st.mode !== 'laser') setMode('laser');
+      // show the area
+      fittingWood = true;
+      showTab('map');
+      map.fitBounds([[meta.bbox.s, meta.bbox.w], [meta.bbox.n, meta.bbox.e]], { padding: [46, 46], animate: false });
+      fittingWood = false;
+      save(); syncSizeInputs(); renderLayerUI(); renderLabelUI(); renderIcons(); renderPrintUI(); renderWoodNote(); drawFrame();
+      setStatus(`Loaded the wood from ${file.name}. Building the base…`);
+      await run(true);
+    } catch (err) {
+      console.error(err);
+      setStatus(err.message || String(err), true);
+    }
+  }
+  $('woodBtn').addEventListener('click', () => $('woodFile').click());
+  $('woodFile').addEventListener('change', () => { const f = $('woodFile').files[0]; $('woodFile').value = ''; if (f) loadWoodZip(f); });
+
   // ---------------- build pipeline ----------------
   function settingsForBuild() {
     const [bw, bh] = st.bed.split('x').map(Number);
@@ -696,6 +769,12 @@
       depth: Object.assign({}, st.depth),
       printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
     };
+  }
+  /** settingsForBuild plus the already-cut wood, kept out of settings.json (non-enumerable). */
+  function buildSettings() {
+    const s = settingsForBuild();
+    if (wood) Object.defineProperty(s, 'wood', { value: wood, enumerable: false });
+    return s;
   }
   const needDepth = () => (st.style !== 'lattice' && st.cats.water.on && isDepth(st.cats.water.mode) && st.layers >= 3)
     || (printedBase() && st.printBase.water === 'bathy' && st.cats.water.on && typeof st.cats.water.mode !== 'number');
@@ -734,6 +813,9 @@
   }
   let timer = null;
   function changed(refetchHint) {
+    if (wood && (Math.abs(st.W - wood.W) > 1e-6 || Math.abs(st.H - wood.H) > 1e-6 || st.layers !== wood.N || st.style !== 'lattice' || st.shape !== wood.shape)) {
+      clearWood('The size, shape or layers changed, so the design no longer matches the wood from the ZIP.');
+    }
     save(); drawFrame(); markStale();
     if (typeof refetchHint === 'boolean' && refetchHint) renderIcons();
     if (raw && !needsFetch()) {
@@ -790,7 +872,7 @@
         cur = { bbox: fb, center: a.center, areaText: `${a.wKm} × ${a.hKm} km (scale ≈ 1:${a.scale.toLocaleString()})` };
       }
       if (st.mode === 'print') { await runPrint(); return; }
-      const s = settingsForBuild();
+      const s = buildSettings();
       setStatus('Reading map data…'); await nextFrame();
       const proj = LMOsm.makeProjection(cur.bbox, s.W, s.H);
       const data = LMOsm.parse(raw.json, proj, s.W, s.H);
@@ -958,6 +1040,7 @@
         return `Layer 1: 3D-printed, ${nT === 1 ? 'one piece' : `${nT} tiles (${b.plan.nc} × ${b.plan.nr})`} · ${cols.size} colour${cols.size === 1 ? '' : 's'}` +
           (nT > 1 ? ` · ${Math.round(b.hidden * 100)}% of the joins under the wood` : '');
       }
+      if (l.fromZip) return `Layer ${l.n}: from the ZIP (already cut) · ${l.pieces} piece${l.pieces === 1 ? '' : 's'}`;
       const ops = [l.engrave.length ? 'engrave' : '', l.score.length ? 'score' : '', 'cut'].filter(Boolean).join(' + ');
       return `Layer ${l.n}: ${l.pieces} piece${l.pieces === 1 ? '' : 's'} · ${ops}`;
     });

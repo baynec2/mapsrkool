@@ -18,6 +18,8 @@ mapsrkool bundles the following software and fonts in `vendor/`. Each keeps its 
 | [Alfa Slab One](https://github.com/jmsole/alfa-slab) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-AlfaSlabOne.txt` |
 | [Pacifico](https://github.com/googlefonts/Pacifico) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-Pacifico.txt` |
 | [Space Mono](https://github.com/googlefonts/spacemono) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-SpaceMono.txt` |
+| [Big Shoulders Stencil](https://github.com/xotypeco/big_shoulders) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-BigShouldersStencil.txt` |
+| [Saira Stencil One](https://github.com/Omnibus-Type/Saira) font | via @fontsource | SIL Open Font License 1.1 | `vendor/fonts/OFL-SairaStencilOne.txt` |
 
 The fonts are embedded (base64 WOFF) in `vendor/fonts/fonts.js`.
 
