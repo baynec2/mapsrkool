@@ -208,13 +208,15 @@
       onStatus && onStatus(`Preparing layer ${k} of ${N}…`);
       const visible = G.difference(boards[k], boards[k + 1]);
       // engraving
+      // map features and icons stay inside the map; only the title belongs on the rim
+      const mapVisible = hasRim ? G.intersect(visible, inner) : visible;
       let eng = [];
       for (const cat of Object.keys(geom)) {
         const c = s.cats[cat];
         const d = depthOf(cat);
-        if (c.mode === 'engrave' || (!lattice && c.shade && (d === k || (isDepthMode(cat) && k <= d)))) eng = eng.concat(G.intersect(geom[cat], visible));
+        if (c.mode === 'engrave' || (!lattice && c.shade && (d === k || (isDepthMode(cat) && k <= d)))) eng = eng.concat(G.intersect(geom[cat], mapVisible));
       }
-      if (icons.engrave.length) eng = eng.concat(G.intersect(icons.engrave, visible));
+      if (icons.engrave.length) eng = eng.concat(G.intersect(icons.engrave, mapVisible));
       if (text.paths.length && !textCut) eng = eng.concat(G.intersect(text.paths, visible));
       eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
       // alignment guides: outline of the next layer's holes, scored lightly
