@@ -32,6 +32,7 @@
     heights: { parks: 0.6, water: 0.4, rail: 0.8, paths: 0.6, roads: 1.0, title: 1.0, icons: 2.0 },
   };
   const PRINTERS = [
+    ['340x320', 'Bambu Lab H2S (340 × 320)'],
     ['256x256', 'Bambu Lab X1 / P1 / A1 (256 × 256)'],
     ['180x180', 'Bambu Lab A1 mini (180 × 180)'],
     ['250x210', 'Prusa MK4 / MK3 (250 × 210)'],
