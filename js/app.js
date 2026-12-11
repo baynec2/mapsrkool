@@ -698,27 +698,67 @@
       else if (typeof ic.mode === 'number' && ic.mode > st.layers - 1) ic.mode = st.layers - 1;
     }
   }
+  /**
+   * Leaflet icon for an icon or text label at k px/mm, and where its top-right corner
+   * is relative to the point it's placed at (px, y down) — that's where the resize handle goes.
+   */
+  function markerIcon(ic, k) {
+    const sel = selIcon === ic.id ? ' sel' : '';
+    if (ic.type === 'text') {
+      const t = textMarker(ic, k);
+      return { icon: L.divIcon({ className: 'lm-marker lm-text' + sel, html: t.html, iconSize: t.size, iconAnchor: t.anchor }), corner: [t.size[0] - t.anchor[0], -t.anchor[1]] };
+    }
+    const px = Math.max(14, ic.size * k);
+    const a = ICONS[ic.type] ? ICONS[ic.type].anchor : [0, 0];
+    return {
+      icon: L.divIcon({ className: 'lm-marker' + sel, html: iconSvg(ic.type, iconFill(ic)), iconSize: [px, px], iconAnchor: [(a[0] + 0.5) * px, (0.5 - a[1]) * px] }),
+      corner: [(0.5 - a[0]) * px, -(0.5 - a[1]) * px],
+    };
+  }
+  const SIZE_LIMITS = { text: [2, 80, 0.5], icon: [3, 200, 1] }; // min, max, step (mm)
+  const clampSize = (ic, v) => {
+    const [lo, hi, step] = SIZE_LIMITS[ic.type === 'text' ? 'text' : 'icon'];
+    return Math.max(lo, Math.min(hi, Math.round(v / step) * step));
+  };
   /** Redraw just the map markers (typing in a text box keeps its focus). */
   function renderMarkers() {
     iconLayer.clearLayers();
     const k = pxPerMm();
+    const markers = new Map();
     st.icons.forEach((ic) => {
-      let icon;
-      if (ic.type === 'text') {
-        const t = textMarker(ic, k);
-        icon = L.divIcon({ className: 'lm-marker lm-text' + (selIcon === ic.id ? ' sel' : ''), html: t.html, iconSize: t.size, iconAnchor: t.anchor });
-      } else {
-        const px = Math.max(14, ic.size * k);
-        const a = ICONS[ic.type] ? ICONS[ic.type].anchor : [0, 0];
-        icon = L.divIcon({ className: 'lm-marker' + (selIcon === ic.id ? ' sel' : ''), html: iconSvg(ic.type, iconFill(ic)), iconSize: [px, px], iconAnchor: [(a[0] + 0.5) * px, (0.5 - a[1]) * px] });
-      }
       const m = L.marker([ic.lat, ic.lng], {
-        draggable: true, keyboard: false, title: ic.type === 'text' ? ic.text : (ICONS[ic.type] || ICONS.heart).label.slice(2), icon,
+        draggable: true, keyboard: false, title: ic.type === 'text' ? ic.text : (ICONS[ic.type] || ICONS.heart).label.slice(2), icon: markerIcon(ic, k).icon,
       });
       m.on('dragend', () => { const p = m.getLatLng(); ic.lat = p.lat; ic.lng = p.lng; selIcon = ic.id; renderIcons(); changed(); });
       m.on('click', () => { selIcon = ic.id; renderIcons(); });
       m.addTo(iconLayer);
+      markers.set(ic.id, m);
     });
+    // resize handle on the selected icon's corner: drag away from the icon to grow it
+    const ic = st.icons.find((x) => x.id === selIcon);
+    if (!ic) return;
+    const at = () => { const A = map.latLngToContainerPoint([ic.lat, ic.lng]), c = markerIcon(ic, k).corner; return map.containerPointToLatLng([A.x + c[0], A.y + c[1]]); };
+    const h = L.marker(at(), {
+      draggable: true, keyboard: false, zIndexOffset: 1000, title: 'Drag to resize',
+      icon: L.divIcon({ className: 'lm-handle', iconSize: [14, 14], iconAnchor: [7, 7] }),
+    });
+    let A, d0, s0;
+    h.on('dragstart', () => {
+      A = map.latLngToContainerPoint([ic.lat, ic.lng]);
+      const P = map.latLngToContainerPoint(h.getLatLng());
+      d0 = Math.max(4, Math.hypot(P.x - A.x, P.y - A.y)); s0 = ic.size;
+    });
+    h.on('drag', () => {
+      const P = map.latLngToContainerPoint(h.getLatLng());
+      const v = clampSize(ic, (s0 * Math.hypot(P.x - A.x, P.y - A.y)) / d0);
+      if (v === ic.size) return;
+      ic.size = v;
+      markers.get(ic.id).setIcon(markerIcon(ic, k).icon);
+      const inp = $('iconList').querySelector('.icon-row.sel .sz input');
+      if (inp) inp.value = v;
+    });
+    h.on('dragend', () => { renderIcons(); changed(); });
+    h.addTo(iconLayer);
   }
   function renderIcons() {
     renderMarkers();
@@ -1435,6 +1475,7 @@
     if (previewMode === 'stack') {
       box.innerHTML = LMExport.previewSVG(result, built);
       $('legend').innerHTML = `What the glued-up map will look like${built.style === 'lattice' ? '' : ' (darker = deeper layer)'}. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} mm.`;
+      if (addPreviewHandles()) $('legend').innerHTML += ' <span>Click an icon or text, then drag its corner to resize.</span>';
     } else {
       const l = result.layers.find((x) => x.n === previewMode);
       if (l.printed && result.base) {
@@ -1443,6 +1484,7 @@
         $('legend').innerHTML = PB_ROWS.filter((r) => b.regions[r.key] && b.regions[r.key].length).map((r) => `<span><i style="background:${b.colors[r.key]}"></i>${r.label}</span>`).join('') +
           `<span><i style="background:${b.colors.land};filter:brightness(.86)"></i>Under the wood</span>` +
           (b.tiles.length > 1 ? `<span><i style="background:#ff3b6b;height:3px"></i>Tile joins (${b.tiles.length} tiles)</span>` : '');
+        if (addPreviewHandles()) $('legend').innerHTML += '<span>Click an icon or text, then drag its corner to resize.</span>';
         return;
       }
       box.innerHTML = LMExport.laserViewSVG(l, built);
@@ -1450,7 +1492,78 @@
         (l.score.length ? `<span><i style="background:#0000ff"></i>Score guide (blue)</span>` : '') +
         (l.engrave.length ? `<span><i style="background:#111;height:9px"></i>Raster engrave (black)</span>` : '') +
         `<span>${l.pieces} piece${l.pieces === 1 ? '' : 's'}</span>`;
+      if (addPreviewHandles()) $('legend').innerHTML += '<span>Click an icon or text, then drag its corner to resize.</span>';
     }
+  }
+
+  // ---------------- resizing icons in the Preview tab ----------------
+  /** Outline box (mm, y up) of an icon or text label as built. */
+  function markBox(m) {
+    const rings = LMIcons.iconRings(m.type, m.size, m.x, m.y, m);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return rings.length ? { rings, x0, y0, x1, y1 } : null;
+  }
+  /** Clickable boxes over the icons in the preview; the selected one gets a corner handle. */
+  function addPreviewHandles() {
+    const svg = $('previewSvg').querySelector('svg');
+    if (!svg || !built || !built.icons || !built.icons.length) return false;
+    const marks = built.icons;
+    if (marks.length !== st.icons.length || marks.some((m, i) => m.type !== st.icons[i].type)) return false; // preview is out of date
+    const NS = 'http://www.w3.org/2000/svg', H = built.H;
+    const ctm = svg.getScreenCTM();
+    const u = ctm && ctm.a ? 1 / ctm.a : Math.max(built.W, built.H) / 500; // mm per screen pixel
+    const old = svg.querySelector('.pv-handles');
+    if (old) old.remove();
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'pv-handles');
+    svg.appendChild(g);
+    const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const [k2, v] of Object.entries(attrs)) e.setAttribute(k2, v); (parent || g).appendChild(e); return e; };
+    const toSvg = (ev) => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+    marks.forEach((m, i) => {
+      const ic = st.icons[i], b = markBox(m);
+      if (!b) return;
+      const pad = 3 * u, sel = ic.id === selIcon;
+      const box = { x: b.x0 - pad, y: H - b.y1 - pad, width: b.x1 - b.x0 + 2 * pad, height: b.y1 - b.y0 + 2 * pad };
+      const hit = el('rect', Object.assign({ class: 'pv-hit' + (sel ? ' sel' : ''), 'stroke-width': 1.5 * u, 'stroke-dasharray': `${4 * u} ${3 * u}` }, box));
+      hit.addEventListener('click', () => { selIcon = ic.id; renderIcons(); addPreviewHandles(); });
+      if (!sel) return;
+      // ghost of the new size while dragging, scaled about the point the icon is placed at
+      const ax = m.x, ay = H - m.y;
+      const ghost = el('g', { class: 'pv-ghost', visibility: 'hidden' });
+      el('path', { d: b.rings.map((r) => 'M' + r.map(([x, y]) => `${x.toFixed(2)} ${(H - y).toFixed(2)}`).join('L') + 'Z').join(''), 'fill-rule': 'evenodd' }, ghost);
+      const label = el('text', { class: 'pv-size', 'font-size': 12 * u, x: box.x + box.width + 9 * u, y: box.y - 6 * u });
+      label.textContent = `${ic.size} mm`;
+      const knob = el('circle', { class: 'pv-knob', cx: box.x + box.width, cy: box.y, r: 6 * u, 'stroke-width': 2 * u });
+      let d0 = 0, f = 1, v = ic.size;
+      knob.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        knob.setPointerCapture(ev.pointerId);
+        const p = toSvg(ev);
+        d0 = Math.max(1e-3, Math.hypot(p.x - ax, p.y - ay));
+        ghost.setAttribute('visibility', 'visible');
+      });
+      knob.addEventListener('pointermove', (ev) => {
+        if (!d0) return;
+        const p = toSvg(ev);
+        v = clampSize(ic, (m.size * Math.hypot(p.x - ax, p.y - ay)) / d0);
+        f = v / m.size;
+        const t = `translate(${ax} ${ay}) scale(${f}) translate(${-ax} ${-ay})`;
+        ghost.setAttribute('transform', t);
+        knob.setAttribute('cx', ax + (box.x + box.width - ax) * f); knob.setAttribute('cy', ay + (box.y - ay) * f);
+        label.setAttribute('x', ax + (box.x + box.width - ax) * f + 9 * u); label.setAttribute('y', ay + (box.y - ay) * f - 6 * u);
+        label.textContent = `${v} mm`;
+      });
+      const end = () => {
+        if (!d0) return;
+        d0 = 0;
+        if (v !== ic.size) { ic.size = v; renderIcons(); changed(); setStatus('Resized — rebuilding the preview…'); }
+        else ghost.setAttribute('visibility', 'hidden');
+      };
+      knob.addEventListener('pointerup', end);
+      knob.addEventListener('pointercancel', end);
+    });
+    return true;
   }
 
   $('explode').addEventListener('input', () => { $('explodeOut').textContent = $('explode').value + ' mm'; viewer && viewer.setExplode(+$('explode').value); });

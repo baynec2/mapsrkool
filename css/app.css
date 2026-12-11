@@ -266,3 +266,10 @@ a { color: var(--link); }
 .text-row input.ttext { height: 28px; padding: 0 6px; font-size: 12.5px; min-width: 0; }
 .text-row .tfont { grid-column: 2 / 4; }
 .text-row .sz.deg::after { content: '°'; }
+.lm-handle { width: 14px; height: 14px; border-radius: 50%; background: var(--score); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6); cursor: nwse-resize; box-sizing: border-box; }
+.pv-hit { fill: transparent; stroke: transparent; cursor: pointer; }
+.pv-hit:hover { stroke: rgba(242,178,76,.7); }
+.pv-hit.sel { stroke: #f2b24c; }
+.pv-knob { fill: #f2b24c; stroke: #fff; cursor: nwse-resize; }
+.pv-ghost { fill: rgba(242,178,76,.45); pointer-events: none; }
+.pv-size { fill: #f2b24c; font-family: sans-serif; font-weight: 700; pointer-events: none; paint-order: stroke; stroke: rgba(0,0,0,.6); stroke-width: .3px; }
