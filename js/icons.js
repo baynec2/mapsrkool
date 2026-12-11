@@ -62,6 +62,155 @@
     plus: { label: '✚ Plus', rings: plus(), anchor: [0, 0] },
   };
 
+  // ---------- icons from an SVG (searched online, see app.js) ----------
+  /** Read an SVG path's d attribute into polylines (curves flattened, `tol` in path units). */
+  function flattenPath(d, tol) {
+    const out = [];
+    let i = 0, cur = null, x = 0, y = 0, sx = 0, sy = 0, cmd = '', lcx = 0, lcy = 0, lqx = 0, lqy = 0, prev = '';
+    const ws = () => { while (i < d.length && /[\s,]/.test(d[i])) i++; };
+    const num = () => {
+      ws();
+      const m = /^[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/.exec(d.slice(i));
+      if (!m) throw new Error('bad path');
+      i += m[0].length;
+      return +m[0];
+    };
+    const flag = () => { ws(); const c = d[i++]; if (c !== '0' && c !== '1') throw new Error('bad arc flag'); return c === '1'; };
+    const more = () => { ws(); return i < d.length && /[-+.\d]/.test(d[i]); };
+    const lineTo = (nx, ny) => { cur.push([nx, ny]); x = nx; y = ny; };
+    const steps = (len) => Math.max(2, Math.min(64, Math.ceil(Math.sqrt(len / tol))));
+    const cubic = (x1, y1, x2, y2, x3, y3) => {
+      const x0 = x, y0 = y, n = steps(Math.hypot(x1 - x0, y1 - y0) + Math.hypot(x2 - x1, y2 - y1) + Math.hypot(x3 - x2, y3 - y2));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n, u = 1 - t;
+        lineTo(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3);
+      }
+    };
+    const quad = (x1, y1, x2, y2) => cubic(x + (2 / 3) * (x1 - x), y + (2 / 3) * (y1 - y), x2 + (2 / 3) * (x1 - x2), y2 + (2 / 3) * (y1 - y2), x2, y2);
+    const arc = (rx, ry, rot, large, sweep, x2, y2) => {
+      const x1 = x, y1 = y;
+      rx = Math.abs(rx); ry = Math.abs(ry);
+      if (!rx || !ry || (x1 === x2 && y1 === y2)) return lineTo(x2, y2);
+      const ph = (rot * Math.PI) / 180, c = Math.cos(ph), sn = Math.sin(ph);
+      const dx = (x1 - x2) / 2, dy = (y1 - y2) / 2, xp = c * dx + sn * dy, yp = -sn * dx + c * dy;
+      const lam = (xp * xp) / (rx * rx) + (yp * yp) / (ry * ry);
+      if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+      const num2 = rx * rx * ry * ry - rx * rx * yp * yp - ry * ry * xp * xp;
+      let co = Math.sqrt(Math.max(0, num2 / (rx * rx * yp * yp + ry * ry * xp * xp)));
+      if (large === sweep) co = -co;
+      const cxp = (co * rx * yp) / ry, cyp = (-co * ry * xp) / rx;
+      const cx = c * cxp - sn * cyp + (x1 + x2) / 2, cy = sn * cxp + c * cyp + (y1 + y2) / 2;
+      const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+      const t1 = ang(1, 0, (xp - cxp) / rx, (yp - cyp) / ry);
+      let dt = ang((xp - cxp) / rx, (yp - cyp) / ry, (-xp - cxp) / rx, (-yp - cyp) / ry);
+      if (!sweep && dt > 0) dt -= 2 * Math.PI;
+      if (sweep && dt < 0) dt += 2 * Math.PI;
+      const n = steps(Math.abs(dt) * Math.max(rx, ry) * 2);
+      for (let k = 1; k <= n; k++) {
+        const t = t1 + (dt * k) / n;
+        lineTo(k === n ? x2 : cx + rx * Math.cos(t) * c - ry * Math.sin(t) * sn, k === n ? y2 : cy + rx * Math.cos(t) * sn + ry * Math.sin(t) * c);
+      }
+    };
+    while (true) {
+      ws();
+      if (i >= d.length) break;
+      if (/[a-zA-Z]/.test(d[i])) cmd = d[i++];
+      else if (!cmd) throw new Error('bad path');
+      const rel = cmd === cmd.toLowerCase() && cmd !== 'z' ? 1 : 0, C = cmd.toUpperCase();
+      const ox = rel ? x : 0, oy = rel ? y : 0;
+      if (C === 'Z') {
+        if (cur) { x = sx; y = sy; cur = null; }
+        prev = 'Z';
+        continue;
+      }
+      if (!cur || C === 'M') {
+        if (C === 'M') { x = num() + ox; y = num() + oy; }
+        cur = [[x, y]]; out.push(cur); sx = x; sy = y;
+        if (C === 'M') { cmd = rel ? 'l' : 'L'; prev = 'M'; continue; }
+      }
+      if (C === 'L') lineTo(num() + ox, num() + oy);
+      else if (C === 'H') lineTo(num() + ox, y);
+      else if (C === 'V') lineTo(x, num() + oy);
+      else if (C === 'C') { const a = [num() + ox, num() + oy, num() + ox, num() + oy, num() + ox, num() + oy]; lcx = a[2]; lcy = a[3]; cubic(...a); }
+      else if (C === 'S') {
+        const r1 = /[CS]/.test(prev) ? [2 * x - lcx, 2 * y - lcy] : [x, y];
+        const a = [num() + ox, num() + oy, num() + ox, num() + oy]; lcx = a[0]; lcy = a[1]; cubic(r1[0], r1[1], ...a);
+      } else if (C === 'Q') { const a = [num() + ox, num() + oy, num() + ox, num() + oy]; lqx = a[0]; lqy = a[1]; quad(...a); }
+      else if (C === 'T') {
+        const r1 = /[QT]/.test(prev) ? [2 * x - lqx, 2 * y - lqy] : [x, y];
+        lqx = r1[0]; lqy = r1[1]; quad(r1[0], r1[1], num() + ox, num() + oy);
+      } else if (C === 'A') { const rx = num(), ry = num(), rot = num(), lg = flag(), sw = flag(); arc(rx, ry, rot, lg, sw, num() + ox, num() + oy); }
+      else throw new Error('unsupported path command ' + cmd);
+      prev = C;
+      if (!more() && i < d.length && !/[a-zA-Z]/.test(d[i])) throw new Error('bad path');
+    }
+    return out.filter((r) => r.length >= 3);
+  }
+
+  const attr = (tag, name) => { const m = new RegExp('\\s' + name + '\\s*=\\s*"([^"]*)"').exec(tag) || new RegExp('\\s' + name + "\\s*=\\s*'([^']*)'").exec(tag); return m ? m[1] : null; };
+
+  /**
+   * Turn an icon's SVG body (Iconify format: plain shapes, filled) into rings in the
+   * unit box, y up, with overlaps and holes already resolved (so they combine
+   * even-odd like the built-in icons). Returns null for icons that can't be cut:
+   * outlines drawn with strokes, transforms, masks or see-through layers.
+   */
+  function ringsFromSVG(body, box) {
+    if (/transform|<use|<mask|clip-path|opacity|<image|<text|<style/i.test(body)) return null;
+    const { left = 0, top = 0, width = 24, height = 24 } = box || {};
+    const sz = Math.max(width, height), tol = sz / 2000;
+    const G = root.LMGeom, K = 100; // extra precision for the unit box in Clipper's integer grid
+    const toUnit = (r) => G.toC(r.map(([px, py]) => [((px - left - width / 2) / sz) * K, (-(py - top - height / 2) / sz) * K]));
+    const shapes = [];
+    const stack = [{ fill: null, rule: null, stroke: null }];
+    const re = /<\/?([a-zA-Z]+)\b[^>]*>/g;
+    let m;
+    while ((m = re.exec(body))) {
+      const tag = m[0], name = m[1].toLowerCase();
+      if (tag.startsWith('</')) { if (name === 'g' && stack.length > 1) stack.pop(); continue; }
+      const parent = stack[stack.length - 1];
+      const ctx = { fill: attr(tag, 'fill') || parent.fill, rule: attr(tag, 'fill-rule') || parent.rule, stroke: attr(tag, 'stroke') || parent.stroke };
+      if (name === 'g') { if (!tag.endsWith('/>')) stack.push(ctx); continue; }
+      if (name === 'svg' || name === 'title' || name === 'desc') continue;
+      if (ctx.stroke && ctx.stroke !== 'none') return null;
+      if (ctx.fill === 'none') continue;
+      const n = (a) => +(attr(tag, a) || 0);
+      let rings;
+      if (name === 'path') rings = flattenPath(attr(tag, 'd') || '', tol);
+      else if (name === 'circle') rings = [circ(n('cx'), n('cy'), n('r'), 64)];
+      else if (name === 'ellipse') rings = [circ(0, 0, 1, 64).map(([u, v]) => [n('cx') + u * n('rx'), n('cy') + v * n('ry')])];
+      else if (name === 'rect') {
+        const x0 = n('x'), y0 = n('y'), w = n('width'), h = n('height');
+        let rx = Math.min(w / 2, n('rx') || n('ry')), ry = Math.min(h / 2, n('ry') || n('rx'));
+        if (rx > 0 && ry > 0) {
+          const r = [];
+          for (const [cx, cy, a0] of [[x0 + w - rx, y0 + ry, -90], [x0 + w - rx, y0 + h - ry, 0], [x0 + rx, y0 + h - ry, 90], [x0 + rx, y0 + ry, 180]])
+            for (let k = 0; k <= 8; k++) { const a = ((a0 + (k * 90) / 8) * Math.PI) / 180; r.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); }
+          rings = [r];
+        } else rings = [[[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]];
+      } else if (name === 'polygon') {
+        const v = (attr(tag, 'points') || '').trim().split(/[\s,]+/).map(Number);
+        const r = [];
+        for (let k = 0; k + 1 < v.length; k += 2) r.push([v[k], v[k + 1]]);
+        rings = [r];
+      } else return null; // something we don't know how to fill
+      const cr = rings.filter((r) => r.length >= 3).map(toUnit);
+      if (cr.length) shapes.push(ctx.rule === 'evenodd' ? G.unionEvenOdd(cr) : G.union(cr));
+    }
+    if (!shapes.length) return null;
+    const all = G.dropSmall(G.union([].concat(...shapes)), 1e-4 * K * K);
+    if (!all.length) return null;
+    const q = (v) => Math.round((v / K) * 1e4) / 1e4;
+    return all.map((p) => G.fromC(p).map(([u, v]) => [q(u), q(v)]));
+  }
+
+  /** Add an icon found online (rings from ringsFromSVG) under its own id, e.g. 'mdi:flask'. */
+  function addCustom(id, label, rings) {
+    if (!id || !Array.isArray(rings) || !rings.length) return false;
+    ICONS[id] = { label, rings, anchor: [0, 0], custom: true };
+    return true;
+  }
+
   /** Rings in mm (y up) for an icon of `size` mm placed with its anchor at (x, y). */
   function iconRings(type, size, x, y) {
     const ic = ICONS[type] || ICONS.heart;
@@ -74,5 +223,5 @@
     return ic.rings.map((r) => 'M' + r.map(([u, v]) => `${((u + 0.5) * 100).toFixed(1)} ${((0.5 - v) * 100).toFixed(1)}`).join('L') + 'Z').join('');
   }
 
-  root.LMIcons = { ICONS, iconRings, iconSVGPath };
+  root.LMIcons = { ICONS, iconRings, iconSVGPath, ringsFromSVG, addCustom, flattenPath };
 })(typeof window !== 'undefined' ? window : globalThis);

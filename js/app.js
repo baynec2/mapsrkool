@@ -12,7 +12,7 @@
     layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
     style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', subMode: 'auto', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
     mode: 'laser', print: null,
-    cats: {}, icons: [], depth: { method: 'balanced', custom: '', unknown: 'estimate', assumed: '' },
+    cats: {}, icons: [], customIcons: {}, depth: { method: 'balanced', custom: '', unknown: 'estimate', assumed: '' },
     topo: { method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, view: { lat: 40.7484, lng: -73.9857, z: 15 }, place: '',
   };
   const isDepth = (m) => typeof m === 'string' && m.startsWith('depth:');
@@ -32,6 +32,8 @@
   const migrateToLattice = saved.cats && !saved.style; // saved before styles existed → start on lattice defaults
   if (migrateToLattice) { st.widthScale = 1.4; if (st.layers < 2) st.layers = 2; }
   if (!Array.isArray(st.icons)) st.icons = [];
+  if (!st.customIcons || typeof st.customIcons !== 'object') st.customIcons = {};
+  for (const [id, c] of Object.entries(st.customIcons)) LMIcons.addCustom(id, c.label, c.rings);
   st.depth = Object.assign({ method: 'balanced', custom: '', unknown: 'estimate', assumed: '' }, saved.depth || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
   const maxLayers = () => (st.style === 'topo' ? 12 : 8);
@@ -667,7 +669,7 @@
   // ---------------- icons ----------------
   const ICONS = LMIcons.ICONS;
   const iconLayer = L.layerGroup().addTo(map);
-  let placing = false, selIcon = null;
+  let placing = false, selIcon = null, nextType = null;
   const pxPerMm = () => frameRect().w / st.W;
   const iconSvg = (type, fill) => `<svg viewBox="0 0 100 100"><path d="${LMIcons.iconSVGPath(type)}" fill="${fill || '#3b2412'}" fill-rule="evenodd"/></svg>`;
   const iconFill = (ic) => (ic.mode === 'raised' ? '#e7c48f' : ic.mode === 'engrave' ? '#2b1a0c' : woodColor(ic.mode, st.layers));
@@ -741,7 +743,111 @@
     showTab('map');
     setPlacing(true);
   });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) setPlacing(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) { nextType = null; setPlacing(false); } });
+
+  // search thousands of solid icons online (Iconify); the picked shape is kept in st.customIcons
+  const ICON_API = 'https://api.iconify.design';
+  const ICON_SETS = ['mdi', 'material-symbols', 'ph']; // Material Design Icons (Apache 2.0), Material Symbols (Apache 2.0), Phosphor (MIT)
+  const skipVariant = (prefix, name) => (prefix === 'material-symbols' && /-(sharp|rounded)$/.test(name)) || (prefix === 'ph' && /-(thin|light|duotone)$/.test(name))
+    || /-(off|plus|minus|remove|check|alert|cancel|edit|lock|sync|add|search|settings|star|question|refresh|empty)(-outline)?$/.test(name); // app-button variants, not places
+  // the library matches icon names, so a few everyday words also look for what they usually mean
+  const ICON_ALSO = {
+    lab: ['science', 'flask', 'microscope', 'test-tube', 'biotech'], laboratory: ['science', 'flask', 'microscope', 'test-tube'],
+    science: ['flask', 'microscope', 'atom'], research: ['science', 'microscope'], hospital: ['medical', 'hospital-building', 'ambulance'],
+    doctor: ['stethoscope', 'medical'], church: ['church', 'cross'], gym: ['dumbbell', 'weight-lifter'], bar: ['glass-cocktail', 'beer', 'wine'],
+    pub: ['beer', 'glass-mug'], cafe: ['coffee'], restaurant: ['silverware', 'food'], wedding: ['ring', 'heart'], love: ['heart'],
+    beach: ['beach', 'umbrella-beach', 'waves'], office: ['briefcase', 'office-building'], work: ['briefcase', 'office-building'],
+    university: ['school', 'graduation-cap'], college: ['school', 'graduation-cap'], park: ['tree', 'pine-tree', 'bench'],
+    airport: ['airplane'], station: ['train', 'subway'], shop: ['store', 'shopping'], dog: ['dog', 'paw'], cat: ['cat', 'paw'],
+  };
+  let iconSearchSeq = 0, iconSearchTimer = null;
+  const prettyIconName = (prefix, name) => {
+    const set = { mdi: 'Material Design', 'material-symbols': 'Material Symbols', ph: 'Phosphor' }[prefix] || prefix;
+    const n = name.replace(/-/g, ' ');
+    return `${n.charAt(0).toUpperCase()}${n.slice(1)} (${set})`;
+  };
+  async function searchIcons(q) {
+    const seq = ++iconSearchSeq;
+    const box = $('iconResults'), note = $('iconSearchNote');
+    if (q.length < 2) { box.innerHTML = ''; note.textContent = ''; return; }
+    note.textContent = 'Searching…';
+    try {
+      const word = q.toLowerCase();
+      const queries = [word].concat(ICON_ALSO[word] || []);
+      const lists = await Promise.all(queries.map(async (w) =>
+        (await (await fetch(`${ICON_API}/search?query=${encodeURIComponent(w)}&limit=${w === word ? 120 : 32}&prefixes=${ICON_SETS.join(',')}`)).json()).icons || []));
+      // whole-word matches first ("lab" before "label"), then the related words, then the rest
+      const rank = (id, k) => {
+        const parts = id.split(':')[1].split('-');
+        if (k === 0) return parts.includes(word) ? 0 : 2;
+        return 1;
+      };
+      const seen = new Set(), scored = [];
+      lists.forEach((ids2, k) => {
+        let n = 0;
+        for (const [i, id] of ids2.entries()) {
+          const [p, nm] = id.split(':');
+          if (seen.has(id) || !ICON_SETS.includes(p) || !nm || skipVariant(p, nm)) continue;
+          if (k > 0 && ++n > 8) break; // a few of each related word, so they all get a turn
+          seen.add(id); scored.push({ id, r: rank(id, k), k, i });
+        }
+      });
+      scored.sort((a, b) => a.r - b.r || a.k - b.k || a.i - b.i);
+      const ids = scored.map((x) => x.id.split(':')).slice(0, 48);
+      const byPrefix = {};
+      for (const [p, n] of ids) (byPrefix[p] = byPrefix[p] || []).push(n);
+      const sets = {};
+      await Promise.all(Object.entries(byPrefix).map(async ([p, names]) => {
+        sets[p] = await (await fetch(`${ICON_API}/${p}.json?icons=${names.map(encodeURIComponent).join(',')}`)).json();
+      }));
+      if (seq !== iconSearchSeq) return;
+      const found = [];
+      for (const [p, n] of ids) {
+        const set = sets[p], ic = set && set.icons && set.icons[n];
+        if (!ic) continue;
+        let rings = null;
+        try {
+          rings = LMIcons.ringsFromSVG(ic.body, { left: ic.left ?? set.left ?? 0, top: ic.top ?? set.top ?? 0, width: ic.width || set.width || 16, height: ic.height || set.height || 16 });
+        } catch (e) { rings = null; }
+        if (rings) found.push({ id: `${p}:${n}`, label: '• ' + prettyIconName(p, n), rings });
+      }
+      box.innerHTML = '';
+      for (const f of found) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.title = f.label.slice(2);
+        b.setAttribute('aria-label', f.label.slice(2));
+        const d = f.rings.map((r) => 'M' + r.map(([u, v]) => `${((u + 0.5) * 100).toFixed(1)} ${((0.5 - v) * 100).toFixed(1)}`).join('L') + 'Z').join('');
+        b.innerHTML = `<svg viewBox="0 0 100 100"><path d="${d}" fill-rule="evenodd"/></svg>`;
+        b.onclick = () => pickSearchedIcon(f);
+        box.appendChild(b);
+      }
+      note.textContent = found.length ? 'Click one, then click the map to place it. Icons you pick also appear in each icon’s shape menu.' : `No icons found for “${q}”. Try a simpler word.`;
+    } catch (e) {
+      if (seq !== iconSearchSeq) return;
+      console.warn('icon search failed', e);
+      box.innerHTML = '';
+      note.textContent = 'Couldn’t reach the icon library. Icon search needs an internet connection.';
+    }
+  }
+  function pickSearchedIcon(f) {
+    LMIcons.addCustom(f.id, f.label, f.rings);
+    st.customIcons[f.id] = { label: f.label, rings: f.rings };
+    // forget searched shapes nobody uses, keeping the most recent few to choose from
+    const used = new Set(st.icons.map((ic) => ic.type).concat(f.id));
+    const spare = Object.keys(st.customIcons).filter((id) => !used.has(id));
+    for (const id of spare.slice(0, Math.max(0, spare.length - 12))) delete st.customIcons[id];
+    nextType = f.id;
+    renderIcons(); // adds it to the shape menus
+    save();
+    showTab('map');
+    setPlacing(true);
+  }
+  $('iconQuery').addEventListener('input', () => {
+    clearTimeout(iconSearchTimer);
+    iconSearchTimer = setTimeout(() => searchIcons($('iconQuery').value.trim()), 350);
+  });
+  $('iconQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(iconSearchTimer); searchIcons($('iconQuery').value.trim()); } });
   map.on('click', (e) => {
     if (!placing) return;
     setPlacing(false);
@@ -749,10 +855,11 @@
     const ic = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
       lat: e.latlng.lat, lng: e.latlng.lng,
-      type: last ? last.type : 'heart',
+      type: nextType || (last ? last.type : 'heart'),
       size: last ? last.size : Math.round(Math.max(8, Math.min(st.W, st.H) * 0.05)),
       mode: st.layers > 1 ? 'raised' : 'engrave',
     };
+    nextType = null;
     st.icons.push(ic);
     selIcon = ic.id;
     renderIcons();
@@ -800,6 +907,7 @@
       if (s.cats) st.cats = JSON.parse(JSON.stringify(s.cats));
       if (s.depth) st.depth = Object.assign({}, s.depth);
       if (s.label) st.label = Object.assign({}, st.label, s.label);
+      for (const [id, c] of Object.entries(s.customIcons || {})) if (LMIcons.addCustom(id, c.label, c.rings)) st.customIcons[id] = c;
       st.icons = (s.icons || []).map((ic, i) => ({ id: 'z' + i + Date.now().toString(36), lat: ic.lat, lng: ic.lng, type: ic.type, size: ic.size, mode: ic.mode }));
       // the base: keep the fit it was made with, if it had one
       if (s.printBase) st.printBase = Object.assign(st.printBase, JSON.parse(JSON.stringify(s.printBase)), { colors: Object.assign({}, st.printBase.colors, s.printBase.colors || {}) });
@@ -874,6 +982,7 @@
       topo: st.style === 'topo' ? Object.assign({}, st.topo) : null,
       printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
       mmPerM: cur && cur.bbox ? st.W / widthMetres(cur.bbox) : null,
+      customIcons: Object.fromEntries(st.icons.filter((ic) => st.customIcons[ic.type]).map((ic) => [ic.type, st.customIcons[ic.type]])),
     };
   }
   /** settingsForBuild plus the already-cut wood, kept out of settings.json (non-enumerable). */

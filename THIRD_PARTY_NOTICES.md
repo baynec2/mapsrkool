@@ -23,6 +23,10 @@ mapsrkool bundles the following software and fonts in `vendor/`. Each keeps its 
 
 The fonts are embedded (base64 WOFF) in `vendor/fonts/fonts.js`.
 
+## Icons found by search
+
+Icon search uses the [Iconify](https://iconify.design) API (`api.iconify.design`) at runtime and only offers these solid icon sets: [Material Design Icons](https://pictogrammers.com/library/mdi/) (Apache License 2.0), [Material Symbols](https://fonts.google.com/icons) by Google (Apache License 2.0) and [Phosphor Icons](https://phosphoricons.com) (MIT). The shape of an icon you pick is saved with your design.
+
 ## Data
 
 The map data downloaded at runtime is © OpenStreetMap contributors and available under the Open Database License (ODbL). The elevation and depth data comes from the AWS Terrain Tiles open dataset (see its sources: https://github.com/tilezen/joerd/blob/master/docs/attribution.md).

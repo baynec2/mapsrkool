@@ -297,6 +297,11 @@
       <h2><span class="num quiet">★</span>Icons <small class="opt">optional</small></h2>
       <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b>, then click the spot on the map. Drag icons to move them.</p>
       <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
+      <div class="icon-search">
+        <input type="search" id="iconQuery" placeholder="Search icons — e.g. lab, coffee, dog, anchor" aria-label="Search icons" autocomplete="off">
+        <div id="iconResults" class="icon-results"></div>
+        <p class="hint small" id="iconSearchNote"></p>
+      </div>
       <div id="iconList" class="icon-list"></div>
     </section>
 
