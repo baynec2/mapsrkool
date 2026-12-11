@@ -3,371 +3,163 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>mapsrkool — layered wooden street maps for laser cutting</title>
+<title>mapsrkool: a map of anywhere, cut in layers of wood</title>
+<meta name="description" content="Pick any place and turn its streets, parks and water into a layered wooden map. Download the files and make it yourself, or order it and we'll make it for you.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..600&family=Manrope:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/app.css">
+<link rel="preload" as="image" href="img/paris-map.webp" imagesrcset="img/paris-map-1000.webp 1100w, img/paris-map.webp 1758w" imagesizes="(max-width: 860px) 100vw, 70vw">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23d9b07a%22/%3E%3Cpath d=%22M0 5h16M0 11h16M5 0v16M11 0v16%22 stroke=%22%232b2118%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
+<style>
+  :root {
+    --navy: #07121d;     /* the page: a dark room */
+    --birch: #e2c48f;    /* the wood */
+    --birch-deep: #b98f57;
+    --ink: #f3ede2;
+    --ink-2: #c9bfae;
+    --rule: rgba(226,196,143,.22);
+    --display: "Fraunces", Georgia, serif;
+    --sans: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --pad: clamp(20px, 5vw, 72px);
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--navy); }
+  body { margin: 0; color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; overflow-x: clip;
+    /* a warm pool of light on a dark table, where the finished map sits */
+    background:
+      radial-gradient(52vw 40vw at 68% 46vh, rgba(226,196,143,.13), rgba(226,196,143,0) 70%),
+      radial-gradient(110vw 90vh at 70% 30vh, #10243a 0%, var(--navy) 72%) no-repeat; }
+  a { color: inherit; }
+  a:focus-visible { outline: 2px solid var(--birch); outline-offset: 3px; border-radius: 4px; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 22px var(--pad); position: relative; z-index: 2; }
+  .brand { display: flex; align-items: center; gap: 11px; font-family: var(--display); font-size: 24px; letter-spacing: -.02em; text-decoration: none; }
+  .brand svg { width: 28px; height: 24px; }
+  .top a.open { font-weight: 600; font-size: 15px; text-decoration: none; padding: 8px 2px; border-bottom: 1px solid rgba(226,196,143,.5); }
+  .top a.open:hover { border-color: var(--birch); color: var(--birch); }
+
+  /* first screen: the finished piece, large, with one line about it */
+  .hero { min-height: calc(100vh - 80px); display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); align-items: center; padding: 0 var(--pad) 6vh; gap: 1vw; }
+  .hero { overflow-x: clip; }
+  .copy { position: relative; z-index: 1; }
+  h1 { font-family: var(--display); font-weight: 330; font-variation-settings: "opsz" 144; font-size: clamp(44px, 5.4vw, 92px); line-height: .97; letter-spacing: -.038em; margin: 0 0 28px; max-width: 10ch; text-wrap: balance; }
+  .lede { font-size: clamp(17px, 1.5vw, 20px); color: var(--ink-2); max-width: 30em; margin: 0 0 36px; }
+  .actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .assure { margin: 16px 0 0; font-size: 14px; color: var(--ink-2); max-width: 30em; }
+  .piece { margin: 0; position: relative; }
+  .piece img { display: block; width: 112%; max-width: none; height: auto; margin: 0 0 0 -6%;
+    animation: settle 1.8s cubic-bezier(.2,.7,.2,1) both; }
+  /* one moment on load: the map is set down on the table */
+  @keyframes settle { from { transform: translateY(-34px) scale(1.015); opacity: 0; } to { transform: none; opacity: 1; } }
+  .piece figcaption { margin: 18px 0 0 6%; font-size: 13px; letter-spacing: .01em; color: var(--ink-2); }
+  .piece figcaption b { color: var(--birch); font-weight: 600; }
+
+  .btn { display: inline-flex; align-items: center; height: 50px; padding: 0 26px; border-radius: 999px; font-weight: 700; font-size: 16px; text-decoration: none; transition: background .15s, color .15s, border-color .15s; }
+  .btn.wood { background: var(--birch); color: #2a1d10; box-shadow: inset 0 -3px 0 var(--birch-deep); }
+  .btn.wood:hover { background: #ecd3a6; }
+  .btn.line { border: 1.5px solid var(--birch); color: var(--birch); }
+  .btn.line:hover { background: rgba(226,196,143,.12); }
+
+  /* the close-up: what layering actually looks like */
+  .detail { position: relative; margin: 0; }
+  .detail img { display: block; width: 100%; height: clamp(360px, 62vw, 820px); object-fit: cover; object-position: 50% 40%; }
+  .detail::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, var(--navy) 0%, rgba(7,18,29,0) 18%, rgba(7,18,29,0) 58%, rgba(7,18,29,.92) 100%); }
+  .detail figcaption { position: absolute; z-index: 1; left: var(--pad); right: var(--pad); bottom: clamp(28px, 5vw, 72px); max-width: 34em; }
+  .detail h2 { font-family: var(--display); font-weight: 360; font-variation-settings: "opsz" 96; font-size: clamp(30px, 3.4vw, 52px); line-height: 1.05; letter-spacing: -.03em; margin: 0 0 14px; text-wrap: balance; }
+  .detail p { margin: 0; color: var(--ink-2); font-size: clamp(16px, 1.3vw, 18px); }
+
+  /* two ways to get the map: a choice, so they sit side by side with "or" between */
+  .ways { display: grid; grid-template-columns: 1.25fr auto 1fr; align-items: center; max-width: 1100px; margin: clamp(56px, 8vw, 110px) auto clamp(56px, 8vw, 100px); padding: 0 var(--pad); }
+  .way { padding: 8px 0; display: flex; flex-direction: column; align-items: flex-start; }
+  .way h2 { font-family: var(--display); font-weight: 420; font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -.025em; line-height: 1.1; margin: 0 0 12px; }
+  .way p { margin: 0 0 26px; color: var(--ink-2); flex: 1; max-width: 26em; }
+  /* the main offer: a lit panel of birch-tinted light */
+  .way.featured { padding: clamp(28px, 3vw, 44px); border-radius: 20px; border: 1px solid rgba(226,196,143,.38);
+    background: radial-gradient(120% 90% at 0% 0%, rgba(226,196,143,.14), rgba(226,196,143,.04) 60%), #0b1a28; box-shadow: 0 30px 80px -40px rgba(0,0,0,.8); }
+  .way.featured h2 { font-size: clamp(30px, 3vw, 42px); margin-bottom: 20px; }
+  .steps { list-style: none; counter-reset: s; margin: 0 0 30px; padding: 0; display: grid; gap: 14px; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 34px 1fr; color: var(--ink-2); }
+  .steps li::before { content: counter(s); font-family: var(--display); font-size: 22px; line-height: 1.1; color: var(--birch); }
+  .steps b { color: var(--ink); font-weight: 600; }
+  .or { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 clamp(24px, 4vw, 64px); color: var(--ink-2); font-family: var(--display); font-style: italic; font-size: 18px; }
+  .or::before, .or::after { content: ""; flex: 1; width: 1px; background: var(--rule); }
+
+  footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px var(--pad); border-top: 1px solid rgba(226,196,143,.12); font-size: 13px; color: var(--ink-2); }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; min-height: 0; padding-bottom: 40px; }
+    .piece { order: -1; margin: -6px calc(-1 * var(--pad)) 8px; }
+    .piece img { width: 100%; margin: 0; }
+    .piece figcaption { margin: 14px 0 0 var(--pad); }
+    body { background: radial-gradient(130vw 100vw at 50% 22vh, #13283f 0%, var(--navy) 70%) no-repeat; }
+    .ways { grid-template-columns: 1fr; }
+    .or { flex-direction: row; padding: 26px 0; }
+    .way.featured { margin: 0 calc(-.4 * var(--pad)); }
+    .or::before, .or::after { height: 1px; width: auto; }
+    .detail img { height: 92vw; object-position: 46% 40%; }
+  }
+  @media (prefers-reduced-motion: reduce) { .piece img { animation: none; } }
+</style>
 </head>
 <body>
+
 <header class="top">
-  <div class="brand">
-    <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#36b6d1" stroke-width="1.1"/></svg>
-    mapsrkool <small id="tagline">Layered street maps for laser cutting</small>
-  </div>
-  <div class="seg mode-seg" id="mode" role="radiogroup" aria-label="What are you making?">
-    <button type="button" data-v="laser" class="on">Laser cut</button>
-    <button type="button" data-v="print">3D print</button>
-  </div>
+  <a class="brand" href="./">
+    <svg viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#b98f57" stroke-width="1.1"/></svg>
+    mapsrkool
+  </a>
+  <a class="open" href="app.html">Open the map maker</a>
 </header>
 
-<div class="app">
-  <aside class="panel">
-    <!-- 1. LOCATION -->
-    <section>
-      <h2><span class="num">1</span>Find a place</h2>
-      <form id="searchForm" class="row">
-        <input id="search" type="search" placeholder="City, address, or lat, lon" autocomplete="off">
-        <button type="submit">Go</button>
-      </form>
-      <div id="searchResults" class="results"></div>
-      <p class="hint">Pan and zoom the map. <b>Everything inside the frame</b> becomes your map.</p>
-      <div class="readout" id="areaReadout">—</div>
-    </section>
-
-    <!-- 2. SIZE -->
-    <section>
-      <h2><span class="num">2</span>Size &amp; shape</h2>
-      <label class="field">Preset
-        <select id="preset">
-          <option value="203.2x203.2">8 × 8 in</option>
-          <option value="203.2x254">8 × 10 in</option>
-          <option value="279.4x355.6">11 × 14 in</option>
-          <option value="304.8x304.8" selected>12 × 12 in</option>
-          <option value="304.8x457.2">12 × 18 in</option>
-          <option value="406.4x508">16 × 20 in</option>
-          <option value="150x150">150 × 150 mm</option>
-          <option value="180x180">180 × 180 mm</option>
-          <option value="200x200">200 × 200 mm</option>
-          <option value="240x240">240 × 240 mm</option>
-          <option value="300x300">300 × 300 mm</option>
-          <option value="300x400">300 × 400 mm</option>
-          <option value="custom">Custom…</option>
-        </select>
-      </label>
-      <div class="row3">
-        <label class="field">Width<input id="w" type="number" step="0.1" min="20"></label>
-        <label class="field">Height<input id="h" type="number" step="0.1" min="20"></label>
-        <label class="field">Units<select id="units"><option value="in">in</option><option value="mm">mm</option></select></label>
+<main>
+  <section class="hero">
+    <div class="copy">
+      <h1>A map of anywhere, cut in layers of wood.</h1>
+      <p class="lede">Find a place you love: your street, a city you met in, a coastline. mapsrkool turns its streets, parks and water into stacked wooden layers, ready to laser-cut or 3D-print.</p>
+      <div class="actions">
+        <a class="btn wood" href="app.html">Order a finished map</a>
+        <a class="btn line" href="app.html">Make the files yourself</a>
       </div>
-      <button type="button" id="rotate" class="link">⟲ swap width/height</button>
-      <div class="seg" id="shape" role="radiogroup" aria-label="Shape">
-        <button type="button" data-v="rect" class="on">▭ Rectangle</button>
-        <button type="button" data-v="circle">◯ Circle</button>
-        <button type="button" data-v="hex">⬡ Hexagon</button>
-      </div>
-      <div class="row2">
-        <label class="field">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>
-        <label class="field print-only">Printer
-          <select id="printer"></select>
-        </label>
-        <label class="field laser-only">Laser bed
-          <select id="bed">
-            <option value="610x305">Fusion Pro 24 (24×12 in)</option>
-            <option value="813x508" selected>Fusion Pro 32 (32×20 in)</option>
-            <option value="914x610">Fusion Pro 36 (36×24 in)</option>
-            <option value="1219x914">Fusion Pro 48 (48×36 in)</option>
-          </select>
-        </label>
-      </div>
-      <div id="sizeWarn" class="warn" hidden></div>
-    </section>
-
-    <!-- 3. LAYERS -->
-    <section class="print-only">
-      <h2><span class="num">3</span>Terrain &amp; heights</h2>
-      <label class="check"><input type="checkbox" id="pTerrain"> Include terrain (hills and valleys)</label>
-      <label class="field" id="pExagRow">Hill height <output id="pExagOut">2×</output><input id="pExag" type="range" min="1" max="6" step="0.5">
-        <small>How much taller than real the hills are. At true scale most cities look flat.</small></label>
-      <div class="row2">
-        <label class="field">Base thickness (mm)<input id="pBase" type="number" min="1" max="20" step="0.2"></label>
-        <label class="field">Road width <output id="pWsOut">1.2×</output><input id="pWidth" type="range" min="0.6" max="3" step="0.1"></label>
-      </div>
-      <label class="field">Building height <output id="pBOut">1.5×</output><input id="pBScale" type="range" min="0.5" max="5" step="0.25">
-        <small>Relative to real height, at the map's scale. Heights come from OpenStreetMap; untagged buildings get a typical height.</small></label>
-      <table class="feat print-feat" id="printTable"><thead><tr><th></th><th>Part</th><th>Colour</th><th>Raised (mm)</th></tr></thead><tbody></tbody></table>
-      <p class="hint">Each part is a separate piece of the 3MF file, so you can give each its own filament. The colours are for the preview and the instructions.</p>
-    </section>
-
-    <section class="laser-only">
-      <h2><span class="num">3</span>Style &amp; layers</h2>
-      <div class="seg style-seg" id="style" role="radiogroup" aria-label="Style">
-        <button type="button" data-v="lattice" class="on"><b>Street lattice</b><small>streets are the wood</small></button>
-        <button type="button" data-v="blocks"><b>Layered blocks</b><small>streets cut away</small></button>
-        <button type="button" data-v="topo"><b>Topographic</b><small>hills are the layers</small></button>
-      </div>
-      <div class="row2">
-        <label class="field">Number of layers
-          <div class="stepper"><button type="button" id="lMinus">−</button><output id="lCount">3</output><button type="button" id="lPlus">+</button></div>
-        </label>
-        <label class="field">Board thickness (mm)<input id="thick" type="number" min="0.5" max="20" step="0.1" value="3"></label>
-      </div>
-      <label class="field">Colour scheme
-        <select id="scheme">
-          <option value="birch-black">Birch on black</option>
-          <option value="birch-walnut">Birch on walnut</option>
-          <option value="walnut-birch">Walnut on birch</option>
-          <option value="walnut-white">Walnut on white</option>
-          <option value="birch-navy">Birch on navy</option>
-          <option value="maple-navy">Maple on navy</option>
-          <option value="depth">Depth shading (dark → light)</option>
-          <option value="custom">Custom (set per layer below)</option>
-        </select>
-      </label>
-      <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>
-      <p class="hint" id="layerHint"></p>
-      <div id="topoOpts" class="depth-opts topo-opts topo-only" hidden>
-        <div class="row2">
-          <label class="field">Where to split the heights
-            <select id="topoMethod">
-              <option value="balanced">Auto: equal areas</option>
-              <option value="even">Auto: equal height steps</option>
-              <option value="custom">Custom heights…</option>
-            </select>
-          </label>
-          <label class="field">&nbsp;<input id="topoCustom" type="text" hidden></label>
-        </div>
-        <div class="row2">
-          <label class="field">Smoothing <output id="topoSmoothOut">1.5 mm</output><input id="topoSmooth" type="range" min="0" max="4" step="0.25"></label>
-          <label class="field">Finer contour lines
-            <select id="topoMinor">
-              <option value="0">None</option>
-              <option value="1">1 per layer</option>
-              <option value="2">2 per layer</option>
-              <option value="3">3 per layer</option>
-              <option value="4">4 per layer</option>
-            </select>
-          </label>
-        </div>
-        <p class="hint" id="topoInfo"></p>
-        <p class="hint small">Each layer is the land above one height, so higher ground stands on more boards. More layers give a smoother hillside; 8–12 works well. Finer contour lines are scored (blue) between the cut edges. Elevation: AWS Terrain Tiles (SRTM, USGS 3DEP and others).</p>
-      </div>
-      <table class="feat" id="featTable"><thead><tr><th></th><th>Feature</th><th>Treatment</th><th title="Also raster-engrave the recessed area so it looks darker">Tint</th></tr></thead><tbody></tbody></table>
-      <div id="depthOpts" class="depth-opts" hidden>
-        <div class="row2">
-          <label class="field">Where to split the depth bands
-            <select id="depthMethod">
-              <option value="balanced">Auto: equal areas</option>
-              <option value="even">Auto: equal depth steps</option>
-              <option value="custom">Custom depths…</option>
-            </select>
-          </label>
-          <label class="field">&nbsp;<input id="depthCustom" type="text" hidden></label>
-        </div>
-        <div class="row2">
-          <label class="field">Water with no survey
-            <select id="depthUnknown">
-              <option value="estimate">Estimate from the shoreline</option>
-              <option value="flat">Cut as one level</option>
-            </select>
-          </label>
-          <label class="field" id="depthAssumedRow">Assumed max depth (m)<input id="depthAssumed" type="number" min="0" step="1" placeholder="e.g. 20"></label>
-        </div>
-        <p class="hint" id="depthInfo"></p>
-        <p class="hint small">Depth is measured down from each lake's or sea's own surface. Surveyed depth comes from NOAA's DEM mosaic: the Great Lakes, US coasts and the lakes along them, and GEBCO/ETOPO ocean data worldwide. Most other lakes have no survey, so their bottom is estimated from the shoreline: deepest farthest from shore, down to the lake's known maximum depth (from Wikidata), or the depth you assume.</p>
-      </div>
-      <div class="pbase lat-only" id="pbaseBox">
-        <label class="check"><input type="checkbox" id="pbOn"> <span><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span></label>
-        <button type="button" class="link wood-btn" id="woodBtn">Make a base for wood you've already cut…</button>
-        <input type="file" id="woodFile" accept=".zip,application/zip" hidden>
-        <div class="wood-note" id="woodNote" hidden></div>
-        <div id="pbFields">
-          <p class="hint small">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
-          <label class="field">Printer
-            <select id="pbPrinter"></select>
-          </label>
-          <table class="feat print-feat" id="pbTable"><thead><tr><th>Area</th><th>Colour</th></tr></thead><tbody></tbody></table>
-          <div class="row2">
-            <label class="field">Water
-              <select id="pbWater">
-                <option value="bathy">Sunk to sea-floor depth</option>
-                <option value="flat">Sunk, one level</option>
-                <option value="level">Level with land</option>
-              </select>
-            </label>
-            <label class="field">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
-          </div>
-          <div class="row2">
-            <label class="field">Buildings
-              <select id="pbBldg">
-                <option value="flat">Flat (colour only)</option>
-                <option value="real">Raised to their real height</option>
-              </select>
-            </label>
-            <label class="field" id="pbBScaleRow">Height scale (× real)<input id="pbBScale" type="number" min="0.25" max="20" step="0.25"></label>
-          </div>
-          <details class="adv">
-            <summary>Fit and depth</summary>
-            <div class="row2">
-              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2"></label>
-              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05"></label>
-            </div>
-            <div class="row2" id="pbWaterRow">
-              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
-              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
-            </div>
-            <div class="row2">
-              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2"></label>
-            </div>
-            <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
-          </details>
-        </div>
-      </div>
-      <details class="adv">
-        <summary>Fine-tuning</summary>
-        <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
-        <label class="field">Smallest detail (mm) <output id="mdOut">0.6</output><input id="minDetail" type="range" min="0" max="2" step="0.1" value="0.6">
-          <small>Slivers of wood thinner than this are removed so they don't burn or break.</small></label>
-        <label class="field lat-only">Thinnest wood strip (mm) <output id="msOut">1.2</output><input id="minStrip" type="range" min="0.6" max="3" step="0.1" value="1.2">
-          <small>Streets narrower than this are widened so the lattice doesn't snap. ~1.2 mm suits 3 mm plywood.</small></label>
-        <label class="field lat-only">Remove loose bits smaller than (mm²)<input id="looseMin" type="number" min="0" step="10" value="60">
-          <small>Street pieces that don't connect to the main lattice are dropped unless they're at least this big.</small></label>
-        <label class="check"><input type="checkbox" id="guides" checked> Score alignment guides for gluing (blue lines)</label>
-        <label class="check"><input type="checkbox" id="placeMarks" checked> Engrave where loose pieces go (buildings, islands, icons) on the layer below</label>
-        <label class="check"><input type="checkbox" id="pins"> Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)</label>
-      </details>
-    </section>
-
-    <!-- TITLE -->
-    <section>
-      <h2><span class="num quiet">Aa</span>Title on the border <small class="opt">optional</small></h2>
-      <label class="check"><input type="checkbox" id="labelOn"> Add the place name and coordinates on the border</label>
-      <div id="labelFields">
-        <label class="field">Title<input id="labelTitle" type="text" maxlength="60"></label>
-        <label class="field">Second line
-          <select id="labelSubMode">
-            <option value="auto">Coordinates (automatic)</option>
-            <option value="custom">Custom text</option>
-            <option value="none">None</option>
-          </select>
-        </label>
-        <input id="labelSub" type="text" maxlength="80" aria-label="second line text">
-        <p class="hint small" id="labelSubAuto"></p>
-        <div class="row2">
-          <label class="field">Position
-            <select id="labelPos">
-              <option value="bottom">Bottom edge</option>
-              <option value="top">Top edge</option>
-              <option value="split">Title top, 2nd line bottom</option>
-            </select>
-          </label>
-          <label class="field">Font
-            <select id="labelFont">
-              <option value="oswald">Oswald (condensed)</option>
-              <option value="montserrat">Montserrat (geometric)</option>
-              <option value="playfair">Playfair (serif)</option>
-              <option value="bebas">Bebas Neue (tall caps)</option>
-              <option value="cinzel">Cinzel (Roman capitals)</option>
-              <option value="baskerville">Baskerville (classic serif)</option>
-              <option value="alfaslab">Alfa Slab (heavy slab)</option>
-              <option value="pacifico">Pacifico (script)</option>
-              <option value="spacemono">Space Mono (typewriter)</option>
-              <option value="bigshoulders">Big Shoulders Stencil (no loose centres)</option>
-              <option value="saira">Saira Stencil (bold, no loose centres)</option>
-            </select>
-          </label>
-        </div>
-        <div class="row2">
-          <label class="field">Letter height (mm)<input id="labelSize" type="number" min="2" max="40" step="0.5"></label>
-          <label class="field laser-only">Made by
-            <select id="labelMode">
-              <option value="engrave">Engraving</option>
-              <option value="cut">Cutting out (bottom layer shows through)</option>
-            </select>
-          </label>
-        </div>
-        <label class="check"><input type="checkbox" id="labelUpper"> ALL CAPS</label>
-        <p class="hint small">The border widens on that edge to fit the text; the map frame shows exactly where it goes.</p>
-      </div>
-    </section>
-
-    <!-- ICONS -->
-    <section>
-      <h2><span class="num quiet">★</span>Icons <small class="opt">optional</small></h2>
-      <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b> or <b>Add text</b>, then click the spot on the map. Drag them to move them.</p>
-      <div class="add-row">
-        <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
-        <button type="button" id="addText" class="add-icon">＋ Add text</button>
-      </div>
-      <div class="icon-search">
-        <input type="search" id="iconQuery" placeholder="Search icons — e.g. lab, coffee, dog, anchor" aria-label="Search icons" autocomplete="off">
-        <div id="iconResults" class="icon-results"></div>
-        <p class="hint small" id="iconSearchNote"></p>
-      </div>
-      <div id="iconList" class="icon-list"></div>
-    </section>
-
-    <!-- 4. GENERATE -->
-    <section class="go">
-      <h2><span class="num">4</span>Make the files</h2>
-      <button type="button" id="genBtn" class="primary">Build preview</button>
-      <div id="status" class="status" aria-live="polite"></div>
-      <div id="stats" class="stats" hidden></div>
-      <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
-      <p class="hint small" id="cacheNote" hidden></p>
-      <p class="hint small print-only">The ZIP holds a multi-colour <b>3MF</b> (one part per colour), a single-colour STL, separate STLs, and a <b>START HERE</b> sheet for Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.</p>
-      <p class="hint small laser-only">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
-    </section>
-    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
-  </aside>
-
-  <main class="stage">
-    <div class="tabs">
-      <button type="button" class="tab on" data-tab="map">Map</button>
-      <button type="button" class="tab" data-tab="preview" id="previewTab" disabled>Preview</button>
+      <p class="assure">We cut, assemble and ship it. Design it first, see it in 3D, then get a price by email.</p>
     </div>
-    <div id="mapWrap" class="view on">
-      <div id="map"></div>
-      <svg id="frameMask" class="frame-mask"></svg>
-      <div id="frameLabel" class="frame-label"></div>
-    </div>
-    <div id="previewWrap" class="view">
-      <div class="layer-chips" id="layerChips"></div>
-      <div class="preview-box" id="previewBox"><div id="previewSvg"></div></div>
-      <div id="view3d" class="view3d" hidden>
-        <div id="view3dCanvas" class="view3d-canvas"></div>
-        <div class="view3d-tools">
-          <label>Explode layers <input id="explode" type="range" min="0" max="40" step="1" value="0"> <output id="explodeOut">0 mm</output></label>
-          <button type="button" id="view3dReset">Reset view</button>
-          <button type="button" id="view3dTop">Top view</button>
-          <button type="button" id="view3dShot">Save image</button>
-        </div>
-      </div>
-      <div class="legend" id="legend"></div>
-    </div>
-  </main>
-</div>
+    <figure class="piece">
+      <img src="img/paris-map.webp" srcset="img/paris-map-1000.webp 1100w, img/paris-map.webp 1758w" sizes="(max-width: 860px) 100vw, 70vw"
+        alt="A round wooden map of Paris: pale birch streets radiating from the Arc de Triomphe, stacked over cherry and walnut layers, with PARIS engraved on the rim" width="1758" height="1239">
+      <figcaption><b>Paris</b>, 40 cm across, five layers from walnut to birch</figcaption>
+    </figure>
+  </section>
 
-<script src="vendor/leaflet/leaflet.js"></script>
-<script src="vendor/clipper.js"></script>
-<script src="vendor/jszip.min.js"></script>
-<script src="js/geom.js"></script>
-<script src="js/osm.js"></script>
-<script src="vendor/opentype.min.js"></script>
-<script src="vendor/fonts/fonts.js"></script>
-<script src="js/text.js"></script>
-<script src="js/icons.js"></script>
-<script src="js/bathy.js"></script>
-<script src="js/build.js"></script>
-<script src="js/export.js"></script>
-<script src="vendor/three/three.min.js"></script>
-<script src="vendor/three/OrbitControls.js"></script>
-<script src="vendor/three/GLTFExporter.js"></script>
-<script src="js/render3d.js"></script>
-<script src="js/print.js"></script>
-<script src="js/printbase.js"></script>
-<script src="js/app.js"></script>
+  <figure class="detail">
+    <img src="img/paris-detail.webp" srcset="img/paris-detail-1000.webp 1000w, img/paris-detail.webp 2000w" sizes="100vw" loading="lazy"
+      alt="Close-up of the Paris map: twelve avenues meeting at the Arc de Triomphe, each street a raised strip of birch casting a shadow onto the darker layers below" width="2000" height="1133">
+    <figcaption>
+      <h2>Every street stands on its own.</h2>
+      <p>Each layer is a separate sheet, cut by laser and stacked, so the light catches the edges and the city casts real shadows.</p>
+    </figcaption>
+  </figure>
+
+  <div class="ways">
+    <section class="way featured">
+      <h2>We'll make it for you</h2>
+      <ol class="steps">
+        <li><span><b>Design it.</b> Pick the place, size, shape and woods, and add labels or icons.</span></li>
+        <li><span><b>Order it.</b> Choose <em>Order this map</em>. We reply by email with a price.</span></li>
+        <li><span><b>We make it.</b> Every layer is laser-cut, stacked, glued and shipped to you ready to hang.</span></li>
+      </ol>
+      <a class="btn wood" href="app.html">Order a finished map</a>
+    </section>
+    <div class="or" aria-hidden="true">or</div>
+    <section class="way">
+      <h2>Make it yourself</h2>
+      <p>Have a laser cutter or 3D printer? Design your map and download the files: true-size PDFs and SVGs for laser cutting, or a colour 3MF for printing, with step-by-step instructions. Free.</p>
+      <a class="btn line" href="app.html">Make the files</a>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span>
+</footer>
 </body>
 </html>

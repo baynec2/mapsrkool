@@ -212,7 +212,7 @@
       const frame = LMBuild.makeFrame(s), inner = LMBuild.innerFrame(s, frame);
       const rim = inner === frame ? [] : LMGeom.difference(frame, inner);
       const text = s.label.on ? LMText.geometry(s).paths : [];
-      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#36b6d1" stroke-width="1.2" stroke-dasharray="4 4" opacity=".9"/>` : '') +
+      ovSvg = (rim.length ? `<path d="${d(rim)}" fill="rgba(255,250,240,.55)" fill-rule="evenodd"/><path d="${d(inner)}" fill="none" stroke="#e2c48f" stroke-width="1.2" stroke-dasharray="4 4" opacity=".9"/>` : '') +
         (text.length ? `<path d="${d(text)}" fill="#3b2412" fill-rule="nonzero"/>` : '');
     } catch (e) { console.warn(e); ovSvg = ''; }
     ovKey = key;
@@ -1241,7 +1241,7 @@
       renderDepthOpts();
       renderTopoOpts();
       renderLayerUI();
-      $('dlBtn').disabled = false;
+      $('dlBtn').disabled = false; $('orderBtn').disabled = false;
       $('previewTab').disabled = false;
       if (previewMode !== 'stack' && previewMode > result.layers.length) previewMode = 'stack';
       renderPreview();
@@ -1288,7 +1288,7 @@
     built = s;
     setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
     showStats();
-    $('dlBtn').disabled = false;
+    $('dlBtn').disabled = false; $('orderBtn').disabled = false;
     $('previewTab').disabled = false;
     renderPreview();
     showTab('preview');
@@ -1370,7 +1370,7 @@
     setMode(b.dataset.v);
     const resized = st.mode === 'print' && fitToPrinter();
     result = null; built = null;
-    $('dlBtn').disabled = true; $('stats').hidden = true; $('previewTab').disabled = true;
+    $('dlBtn').disabled = true; $('orderBtn').disabled = true; $('stats').hidden = true; $('previewTab').disabled = true;
     showTab('map');
     syncSizeInputs(); renderIcons(); renderPrintUI();
     setStatus(resized ? `Resized to ${st.W} × ${st.H} mm to fit your printer.` : '');
@@ -1578,18 +1578,23 @@
   });
 
   // ---------------- download ----------------
+  /** The design's files as a ZIP, with its name and details. */
+  async function makeDesignZip() {
+    const nm = (place || `map ${cur.center[0].toFixed(3)} ${cur.center[1].toFixed(3)}`);
+    const slug = 'mapsrkool-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + (result.kind === 'print' ? '-3d-print' : `-${built.layers}L`);
+    const meta = {
+      place: nm, slug, date: new Date().toISOString().slice(0, 10),
+      areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}`,
+      bbox: cur.bbox,
+    };
+    const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, built, meta, setStatus);
+    return { blob, slug, meta };
+  }
   $('dlBtn').addEventListener('click', async () => {
     if (!result) return;
     $('dlBtn').disabled = true;
     try {
-      const nm = (place || `map ${cur.center[0].toFixed(3)} ${cur.center[1].toFixed(3)}`);
-      const slug = 'mapsrkool-' + nm.toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40) + (result.kind === 'print' ? '-3d-print' : `-${built.layers}L`);
-      const meta = {
-        place: nm, slug, date: new Date().toISOString().slice(0, 10),
-        areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}`,
-        bbox: cur.bbox,
-      };
-      const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, built, meta, setStatus);
+      const { blob, slug } = await makeDesignZip();
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = slug + '.zip';
@@ -1601,6 +1606,94 @@
       setStatus('Could not create the ZIP: ' + err.message, true);
     } finally {
       $('dlBtn').disabled = false;
+    }
+  });
+
+  // ---------------- order this map ----------------
+  const shapeName = (k) => ({ rect: 'rectangle', circle: 'circle', hex: 'hexagon' }[k] || k);
+  /** A few lines describing the design, for the order email. */
+  function designSummary(meta) {
+    const s = built, mm = (v) => `${v.toFixed(0)} mm (${(v / 25.4).toFixed(1)} in)`;
+    const out = [`Place: ${meta.place}`, `Area: ${meta.areaText || ''} — centre ${meta.center}`];
+    if (result.kind === 'print') {
+      out.push(`Made by: 3D print`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape)}`);
+    } else {
+      const style = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic' }[s.style] || s.style;
+      out.push(`Made by: laser cut — ${style}, ${s.layers} layers of ${s.thickness} mm`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape)}, border ${s.border} mm`);
+      if (s.materials && s.materials.length) out.push(`Boards (bottom → top): ${s.materials.join(', ')}`);
+      if (result.base) out.push(`Printed base: yes (${result.base.tiles.length} tile${result.base.tiles.length === 1 ? '' : 's'})`);
+    }
+    const nI = (s.icons || []).filter((i) => i.type !== 'text').length, texts = (s.icons || []).filter((i) => i.type === 'text');
+    if (nI) out.push(`Icons: ${nI}`);
+    if (texts.length) out.push(`Text: ${texts.map((t) => `“${t.text}”`).join(', ')}`);
+    if (s.label && s.label.on && s.label.title) out.push(`Title: “${s.label.title}”${s.label.showSub && s.label.sub ? ` / “${s.label.sub}”` : ''}`);
+    return out.join('\n');
+  }
+  /** A PNG of the assembled map (laser) or the 3D view (print), as a data URL. */
+  async function previewPNG() {
+    try {
+      if (result.kind === 'print') return viewer && viewer.modelFor === result ? viewer.screenshot() : null;
+      const w = 1200, h = Math.round((w * (built.H + 8)) / (built.W + 8));
+      const svg = LMExport.previewSVG(result, built).replace('width="100%" height="100%"', `width="${w}" height="${h}"`);
+      const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+      const img = new Image();
+      await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#1b2430'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      return c.toDataURL('image/png');
+    } catch (e) { console.warn('no preview picture', e); return null; }
+  }
+  const ORDER_LIMIT = 4.2e6; // Vercel functions take at most 4.5 MB per request
+  $('orderBtn').addEventListener('click', () => {
+    if (!result) return;
+    $('orderSum').textContent = designSummary({ place: place || 'Your map', areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}` });
+    $('orderStatus').textContent = ''; $('orderStatus').classList.remove('err');
+    $('orderSend').disabled = false;
+    $('orderDlg').showModal();
+  });
+  $('orderCancel').addEventListener('click', () => $('orderDlg').close());
+  $('orderForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = $('orderForm'), say = (msg, err) => { $('orderStatus').textContent = msg; $('orderStatus').classList.toggle('err', !!err); };
+    const v = (n) => f.elements[n].value.trim();
+    if (!v('name')) return say('Please give your name.', true);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) return say('Please give a valid email address.', true);
+    if (!v('address')) return say('Please give a shipping address.', true);
+    $('orderSend').disabled = true;
+    try {
+      say('Packing up your design…');
+      const { blob, slug, meta } = await makeDesignZip();
+      // keep it small: the SVG/3MF files carry the design; the PDFs, STLs and per-operation copies are duplicates
+      const full = await JSZip.loadAsync(blob), slim = new JSZip();
+      for (const [p, file] of Object.entries(full.files)) {
+        if (file.dir || /\.(pdf|stl)$/i.test(p) || /\/by-operation\//.test(p)) continue;
+        slim.file(p, await file.async('uint8array'));
+      }
+      const zip = await slim.generateAsync({ type: 'base64', compression: 'DEFLATE' });
+      const body = {
+        name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'),
+        design: { place: meta.place, summary: designSummary(meta), settings: { meta, settings: built } },
+        preview: await previewPNG(), zip, zipName: slug + '.zip',
+      };
+      let json = JSON.stringify(body);
+      if (json.length > ORDER_LIMIT) { body.zip = null; json = JSON.stringify(body); }
+      if (json.length > ORDER_LIMIT) { body.preview = null; json = JSON.stringify(body); }
+      say('Sending…');
+      const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+      let out = {};
+      try { out = await r.json(); } catch (err) { /* not JSON */ }
+      if (!r.ok) throw new Error(out.error || (r.status === 404 || r.status === 501 ? 'Ordering only works on the live site.' : `The order couldn’t be sent (${r.status}).`));
+      say(`Thanks, ${v('name').split(' ')[0]}! Your order is on its way. We'll email you at ${v('email')}.`);
+      $('orderSend').textContent = 'Sent';
+      setTimeout(() => { $('orderDlg').close(); $('orderSend').textContent = 'Send order'; f.reset(); }, 4000);
+    } catch (err) {
+      console.error(err);
+      say(err.message || String(err), true);
+      $('orderSend').disabled = false;
     }
   });
 
