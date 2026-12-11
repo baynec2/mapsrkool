@@ -12,6 +12,11 @@
   const G = root.LMGeom;
   const HAIR_MM = 0.0254; // 0.001 in — Epilog's vector-line threshold
   const COLORS = { cut: '#FF0000', score: '#0000FF', engrave: '#000000' };
+  // Inkscape draws a 0.0254 mm line at ~1/10 of a screen pixel, so cut and score lines look
+  // blank on its canvas and in the Epilog preview. Its hairline mode draws them 1 px wide on
+  // screen and prints them as a true device hairline (PDF "0 w"), which the driver reads as a
+  // vector. Other programs ignore the property and use the 0.001\" stroke-width.
+  const HAIRLINE = ' style="-inkscape-stroke:hairline"';
   // Blank margin around the artwork on every page. Print drivers (Inkscape → Epilog) drop
   // lines that sit exactly on the page edge, so the outer cut must not touch it.
   const MARGIN = 5;
@@ -77,8 +82,8 @@
     if (want('engrave') && layer.engrave.length)
       parts.push(`<g id="ENGRAVE_raster_black"><path fill="${COLORS.engrave}" fill-rule="evenodd" stroke="none" d="${svgPathData(layer.engrave, H, true)}"/></g>`);
     if (want('score') && layer.score.length)
-      parts.push(`<g id="SCORE_vector_blue"><path fill="none" stroke="${COLORS.score}" stroke-width="${HAIR_MM}" d="${svgPathData(layer.score, H, false)}"/></g>`);
-    if (want('cut')) parts.push(`<g id="CUT_vector_red"><path fill="none" stroke="${COLORS.cut}" stroke-width="${HAIR_MM}" d="${svgPathData(layer.cut, H, true)}"/></g>`);
+      parts.push(`<g id="SCORE_vector_blue"><path fill="none" stroke="${COLORS.score}" stroke-width="${HAIR_MM}"${HAIRLINE} d="${svgPathData(layer.score, H, false)}"/></g>`);
+    if (want('cut')) parts.push(`<g id="CUT_vector_red"><path fill="none" stroke="${COLORS.cut}" stroke-width="${HAIR_MM}"${HAIRLINE} d="${svgPathData(layer.cut, H, true)}"/></g>`);
     parts.push('</svg>');
     return parts.join('\n');
   }
