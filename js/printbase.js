@@ -10,6 +10,9 @@
  *     the lattice, so the wood drops into place and can't slide.
  *   - Water can instead sink below the seat: flat, or following the real
  *     sea floor (deeper water lower).
+ *   - Buildings can stand up from the blocks to their real height (to the
+ *     map's scale, times a multiplier), each one in building colour all the
+ *     way down to the skin.
  *   - Each visible area gets its own colour (land, water, parks, buildings,
  *     streets left on the base, the title, icons). Colour is only a skin on
  *     top; everything below it is land colour, so an AMS only swaps filament
@@ -33,6 +36,9 @@
     water: 'bathy',  // 'bathy' (follows sea-floor depth) | 'flat' (sunk) | 'level' (just coloured)
     waterMin: 0.6,   // shallowest water sits this far below the seat
     waterMax: 1.6,   // deepest water sits this far below the seat
+    buildings: 'flat', // 'flat' (just coloured) | 'real' (stand up to their real height, scaled)
+    bScale: 1,       // building height multiplier (× real height at the map's scale)
+    bMin: 0.6,       // shortest building stands this far above the blocks
     printer: '256x256',
     colors: { land: '#e9e4d8', water: '#3f78b0', parks: '#6c9a4b', buildings: '#b9b2a3', streets: '#f4f1ea', title: '#1f2a36', icons: '#d3271f' },
   };
@@ -173,7 +179,8 @@
 
   // ---------- the plate ----------
   /**
-   * o: { s, frame, inner, board2, geom, iconsEngrave, textPaths, depthGrid, pins }
+   * o: { s, frame, inner, board2, geom, iconsEngrave, textPaths, depthGrid, pins,
+   *      buildings3d: [{ g, h (m) }] | null }
    * Returns { tiles, regions, under, open, z, colors, warnings, plan }
    */
   function build(o) {
@@ -257,12 +264,43 @@
       }
     }
 
-    // cells of the plate: [{key (colour), paths, top(x,y), draped}]
+    // buildings standing up: grouped by height (rounded to a 0.2 mm print layer), taller
+    // groups claim their footprint first so overlapping buildings never overlap as solids
+    const towers = [];
+    let tallest = 0;
+    if (regions.buildings && o.buildings3d && o.buildings3d.length && s.mmPerM > 0) {
+      const step = 0.2, bScale = Math.max(0.05, +P.bScale || 1), bMin = Math.max(0.2, +P.bMin || 0.6);
+      const groups = new Map();
+      for (const b of o.buildings3d) {
+        const hmm = Math.max(bMin, Math.round((b.h * s.mmPerM * bScale) / step) * step);
+        if (!groups.has(hmm)) groups.set(hmm, []);
+        groups.get(hmm).push(...b.g);
+      }
+      let left = regions.buildings;
+      for (const hmm of [...groups.keys()].sort((a, b) => b - a)) {
+        if (!left.length) break;
+        let r = G.intersect(G.union(groups.get(hmm)), left);
+        r = G.dropSmall(G.clean(r, 0.01), 0.3);
+        if (!r.length) continue;
+        towers.push({ paths: r, h: hmm });
+        left = G.difference(left, r);
+        tallest = Math.max(tallest, hmm);
+      }
+      // what's left (tiny slivers, or footprints the data lost) stays flat
+      if (left.length) towers.push({ paths: left, h: 0 });
+      const woodTop = seat + (Math.max(2, s.layers | 0) - 1) * (+s.thickness || 3);
+      if (T + tallest > woodTop + 40) warnings.push(`The tallest building stands ${(T + tallest).toFixed(0)} mm off the bed, ${(T + tallest - woodTop).toFixed(0)} mm above the wood. Lower the building height scale if that's too tall.`);
+    }
+
+    // cells of the plate: [{key (colour), paths, top(x,y), under(x,y), flat, solid}]
     const cells = [{ key: 'land', paths: under, top: () => seat, flat: true, solid: true }];
     for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons']) {
       if (!regions[key] || !regions[key].length) continue;
       if (key === 'water') cells.push({ key, paths: regions[key], top: waterTop, flat: !depthInfo, solid: false });
-      else cells.push({ key, paths: regions[key], top: () => T, flat: true, solid: key === 'land' });
+      else if (key === 'buildings' && towers.length) {
+        // the walls above the blocks show, so the colour runs from the skin to the roof
+        for (const t of towers) cells.push({ key, paths: t.paths, top: () => T + t.h, under: () => T - skin, flat: true, solid: false });
+      } else cells.push({ key, paths: regions[key], top: () => T, flat: true, solid: key === 'land' });
     }
 
     // tiles
@@ -295,7 +333,7 @@
         const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? Infinity : 8;
         for (const chunk of M.subdivide(piece, sub)) {
           if (cell.solid) { M.extrude(meshFor(cell.key), chunk, cell.top, () => 0, dens); continue; }
-          const under = (x, y) => cell.top(x, y) - skin;
+          const under = cell.under || ((x, y) => cell.top(x, y) - skin);
           M.extrude(meshFor('land'), chunk, under, () => 0, dens);
           M.extrude(meshFor(cell.key), chunk, cell.top, under, dens);
         }
@@ -310,7 +348,7 @@
         if (!m) continue;
         const d = m.done();
         if (!d.idx.length) continue;
-        out.push({ key: def.key, name: def.name, color: P.colors[def.key], mesh: d, tris: d.idx.length / 3, maxZ: T });
+        out.push({ key: def.key, name: def.name, color: P.colors[def.key], mesh: d, tris: d.idx.length / 3, maxZ: def.key === 'buildings' ? T + tallest : T });
       }
       tiles.push({ n: tiles.length + 1, col: c + 1, row: plan.nr - r, footprint, bbox, parts: out });
     }
@@ -327,7 +365,7 @@
     return {
       tiles, regions, under, open, plate, seams, plan, depthInfo, warnings,
       colors: P.colors, settings: P,
-      z: { top: T, seat, recess, skin, waterLow: regions.water && P.water !== 'level' ? seat - Math.max(+P.waterMax || 0, +P.waterMin || 0) : null },
+      z: { top: T, seat, recess, skin, roof: T + tallest, waterLow: regions.water && P.water !== 'level' ? seat - Math.max(+P.waterMax || 0, +P.waterMin || 0) : null },
       hidden,
     };
   }

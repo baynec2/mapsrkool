@@ -346,7 +346,7 @@
       onStatus && onStatus('Shaping the printed base…');
       base = root.LMPrintBase.build({
         s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engrave,
-        textPaths: text.paths, depthGrid, pins,
+        textPaths: text.paths, depthGrid, pins, buildings3d: buildingFootprints(data, s, inner),
       });
       warnings.push(...base.warnings);
       Object.assign(layers[0], { printed: true, engrave: [], score: [], outline: [], cut: [] });
@@ -357,6 +357,24 @@
     }
     if (empty.length) warnings.push('Some layers ended up with almost nothing cut out.');
     return { frame, inner, layers, warnings, geom, depthInfo, topoInfo, lakes, base };
+  }
+
+  /**
+   * Footprints with real heights for a printed base that stands buildings up:
+   * [{ g: Clipper paths, h: metres }], or null when it shows them flat.
+   */
+  function buildingFootprints(data, s, inner) {
+    const P = s.printBase, c = s.cats.buildings;
+    if (!P || P.buildings !== 'real' || !(s.mmPerM > 0) || !c || !c.on || typeof c.mode === 'number') return null;
+    const hs = data.buildingHeights || [];
+    const out = [];
+    (data.areas.buildings || []).forEach((rings, i) => {
+      const cr = rings.map((r) => G.toC(G.simplify(r, 0.04))).filter((r) => r.length >= 3);
+      if (!cr.length) return;
+      const g = G.intersect(cr.length === 1 ? [cr[0]] : G.unionEvenOdd(cr), inner);
+      if (g.length) out.push({ g, h: hs[i] || 8 });
+    });
+    return out;
   }
 
   /**

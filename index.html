@@ -199,6 +199,15 @@
             </label>
             <label class="field">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
           </div>
+          <div class="row2">
+            <label class="field">Buildings
+              <select id="pbBldg">
+                <option value="flat">Flat (colour only)</option>
+                <option value="real">Raised to their real height</option>
+              </select>
+            </label>
+            <label class="field" id="pbBScaleRow">Height scale (× real)<input id="pbBScale" type="number" min="0.25" max="20" step="0.25"></label>
+          </div>
           <details class="adv">
             <summary>Fit and depth</summary>
             <div class="row2">
@@ -208,6 +217,9 @@
             <div class="row2" id="pbWaterRow">
               <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
               <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
+            </div>
+            <div class="row2">
+              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2"></label>
             </div>
             <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
           </details>

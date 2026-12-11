@@ -477,6 +477,8 @@
     $('pbWater').value = P.water;
     $('pbTop').value = P.top; $('pbRecess').value = P.recess; $('pbClear').value = P.clearance;
     $('pbWMin').value = P.waterMin; $('pbWMax').value = P.waterMax;
+    $('pbBldg').value = P.buildings; $('pbBScale').value = P.bScale; $('pbBMin').value = P.bMin;
+    $('pbBScaleRow').hidden = P.buildings !== 'real';
     $('pbWaterRow').hidden = P.water === 'level';
     $('pbWMax').disabled = P.water !== 'bathy';
     const tb = $('pbTable').querySelector('tbody');
@@ -504,6 +506,7 @@
   $('pbOn').addEventListener('change', () => { st.printBase.on = $('pbOn').checked; renderPrintBaseUI(); renderLayerUI(); changed(); });
   $('pbPrinter').addEventListener('change', () => { st.printBase.printer = $('pbPrinter').value; changed(); });
   $('pbWater').addEventListener('change', () => { st.printBase.water = $('pbWater').value; renderPrintBaseUI(); changed(); });
+  $('pbBldg').addEventListener('change', () => { st.printBase.buildings = $('pbBldg').value; renderPrintBaseUI(); changed(); });
   const pbNum = (id, key, lo, hi) => $(id).addEventListener('change', () => {
     const v = +$(id).value;
     st.printBase[key] = Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : LMPrintBase.DEFAULTS[key]));
@@ -511,6 +514,7 @@
   });
   pbNum('pbTop', 'top', 1.6, 10); pbNum('pbRecess', 'recess', 0, 2); pbNum('pbClear', 'clearance', 0, 1);
   pbNum('pbWMin', 'waterMin', 0, 5); pbNum('pbWMax', 'waterMax', 0, 8);
+  pbNum('pbBScale', 'bScale', 0.25, 20); pbNum('pbBMin', 'bMin', 0.2, 5);
 
   function renderDepthOpts() {
     const box = $('depthOpts');
@@ -869,6 +873,7 @@
       depth: Object.assign({}, st.depth),
       topo: st.style === 'topo' ? Object.assign({}, st.topo) : null,
       printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
+      mmPerM: cur && cur.bbox ? st.W / widthMetres(cur.bbox) : null,
     };
   }
   /** settingsForBuild plus the already-cut wood, kept out of settings.json (non-enumerable). */
@@ -1029,9 +1034,12 @@
   $('genBtn').addEventListener('click', () => run(true));
 
   // ---------------- 3D print ----------------
+  /** Real-world width (m) of the map area, at its middle latitude. */
+  function widthMetres(b) {
+    return (LMOsm.mercX(b.e) - LMOsm.mercX(b.w)) * Math.cos(((b.s + b.n) / 2) * Math.PI / 180);
+  }
   function printSettings() {
-    const b = cur.bbox;
-    const widthM = (LMOsm.mercX(b.e) - LMOsm.mercX(b.w)) * Math.cos(((b.s + b.n) / 2) * Math.PI / 180);
+    const widthM = widthMetres(cur.bbox);
     const label = resolvedLabel(cur.center);
     label.on = label.on && st.print.on.title;
     const cats = {};
