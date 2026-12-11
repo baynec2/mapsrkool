@@ -197,10 +197,28 @@
     return { paths: paths.length ? G.union(paths) : [], warnings };
   }
 
+  /**
+   * A text label placed on the map: rings in mm (y up), centred on (x, y) (the middle of
+   * the capitals), turned `angle` degrees anticlockwise, with overlapping strokes merged
+   * so the rings combine even-odd like the icons.
+   */
+  function markRings(text, fontKey, capH, angle, x, y) {
+    const t = String(text || '').trim();
+    const font = getFont(fontKey) || getFont('oswald');
+    if (!t || !font || !(capH > 0)) return [];
+    const line = shapeLine(t, font, capH, 0.04);
+    const a = ((+angle || 0) * Math.PI) / 180, c = Math.cos(a), sn = Math.sin(a);
+    const paths = line.rings.filter((r) => r.length >= 3).map((r) => G.toC(r.map(([u, v]) => {
+      const vv = v - capH / 2;
+      return [x + u * c - vv * sn, y + u * sn + vv * c];
+    })));
+    return paths.length ? G.union(paths).map(G.fromC) : [];
+  }
+
   /** "37.7935° N · 122.4125° W" */
   function formatCoords(lat, lng) {
     return `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'} · ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
   }
 
-  root.LMText = { FONTS, bands, geometry, formatCoords, getFont };
+  root.LMText = { FONTS, bands, geometry, formatCoords, getFont, markRings };
 })(typeof window !== 'undefined' ? window : globalThis);

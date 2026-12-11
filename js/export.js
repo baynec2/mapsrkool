@@ -106,7 +106,7 @@
       if (l.printed && result.base) { // coloured printed plate
         const b = result.base;
         out.push(`<path d="${svgPathData(b.under, H, true)}" fill="${b.colors.land}" fill-rule="evenodd"/>`);
-        for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons']) {
+        for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons', 'labels']) {
           const r = b.regions[key];
           if (r && r.length) out.push(`<path d="${svgPathData(r, H, true)}" fill="${b.colors[key]}" fill-rule="evenodd"/>`);
         }
@@ -290,7 +290,7 @@
   /** Instructions for the 3D-printed base. */
   function printSection(base, s, files) {
     const nT = base.tiles.length, z = base.z, P = base.settings;
-    const names = { land: 'Land & plate', water: 'Water', parks: 'Parks', buildings: 'Buildings', streets: 'Streets on the base', title: 'Title', icons: 'Icons' };
+    const names = { land: 'Land & plate', water: 'Water', parks: 'Parks', buildings: 'Buildings', streets: 'Streets on the base', title: 'Title', icons: 'Icons', labels: 'Text labels' };
     const used = [...new Set(base.tiles.flatMap((t) => t.parts.map((p) => p.key)))];
     const slot = root.LMPrintBase.slots(base);
     const colourRows = used.slice().sort((a, b) => slot[a] - slot[b]).map((k) => `<tr><td><b>${slot[k]}</b></td><td><span class="sw" style="background:${base.colors[k]}"></span>${names[k]}</td><td>${k === 'land' ? 'Most of the plate, and everything below the coloured top' : 'Top ' + f3(z.skin) + ' mm'}</td></tr>`).join('');
@@ -321,7 +321,7 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
       if (l.engrave.length) ops.push('<span class="k">Engrave</span>');
       if (l.score.length) ops.push('<span class="s">Score</span>');
       ops.push('<span class="c">Cut</span>');
-      return `<tr><td><b>${l.n}</b></td><td><code>${name}.pdf</code><br><code>${name}.svg</code></td><td>${esc(layerRole(l.n, N, s.style))}${l.pieces > 1 ? ` <br><small>${l.pieces} separate pieces — keep them in place on the bed, then glue.</small>` : ''}</td><td>${ops.join(' → ')}</td></tr>`;
+      return `<tr><td><b>${l.n}</b></td><td><code>${name}.pdf</code><br><code>${name}.svg</code></td><td>${esc(layerRole(l.n, N, s.style))}${l.pieces > 1 ? ` <br><small>${l.pieces} separate pieces — keep them in place on the bed, then glue.</small>` : ''}${l.marks ? ` <br><small>The dark engraved patches show where the ${l.marks} loose piece${l.marks === 1 ? '' : 's'} of layer ${l.n + 1} go.</small>` : ''}</td><td>${ops.join(' → ')}</td></tr>`;
     }).join('');
     const catRows = Object.entries(s.cats).filter(([, c]) => c.on && c.mode !== 'off').map(([k, c]) => {
       const lab = (root.LMOsm.CATEGORIES.find((x) => x.key === k) || { label: k }).label;
@@ -342,11 +342,13 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
       return `<tr><td>${esc(lab)}</td><td>${how}</td></tr>`;
     }).join('');
     const iconRows = (s.icons || []).map((ic) => {
-      const lab = root.LMIcons && root.LMIcons.ICONS[ic.type] ? root.LMIcons.ICONS[ic.type].label : ic.type;
+      const lab = ic.type === 'text' ? `Text “${esc(ic.text || '')}”` : `Icon ${esc(root.LMIcons && root.LMIcons.ICONS[ic.type] ? root.LMIcons.ICONS[ic.type].label : ic.type)}`;
       const mode = N === 1 && ic.mode !== 'engrave' ? 'engrave' : ic.mode;
-      const how = mode === 'raised' ? 'Solid top: full height, with a cut gap around it on the top layer so it stands out (sits above any water or streets beneath it)'
-        : mode === 'engrave' ? 'Engraved on the surface' : `Cut away down to layer ${Math.min(mode, N - 1)}`;
-      return `<tr><td>Icon ${esc(lab)} (${ic.size} mm) at ${(+ic.lat).toFixed(5)}, ${(+ic.lng).toFixed(5)}</td><td>${how}</td></tr>`;
+      let how;
+      if (mode === 'engrave') how = base ? 'Printed in colour on the base where it shows between the wood, engraved where it crosses the wood' : 'Engraved on the surface';
+      else if (s.style === 'lattice') how = mode === 'raised' ? `Solid wood, layers 2–${N}` : `Solid wood, layers 2–${Math.min(mode, N)}`;
+      else how = mode === 'raised' ? 'Solid top: full height, with a cut gap around it on the top layer so it stands out (sits above any water or streets beneath it)' : `Cut away down to layer ${Math.min(mode, N - 1)}`;
+      return `<tr><td>${lab} (${ic.size} mm) at ${(+ic.lat).toFixed(5)}, ${(+ic.lng).toFixed(5)}</td><td>${how}</td></tr>`;
     }).join('');
     const totalT = (s.thickness * N - (base ? s.thickness - base.z.seat : 0)).toFixed(1);
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>mapsrkool — ${esc(meta.place || 'map')} — start here</title>

@@ -40,7 +40,7 @@
     bScale: 1,       // building height multiplier (× real height at the map's scale)
     bMin: 0.6,       // shortest building stands this far above the blocks
     printer: '256x256',
-    colors: { land: '#e9e4d8', water: '#3f78b0', parks: '#6c9a4b', buildings: '#b9b2a3', streets: '#f4f1ea', title: '#1f2a36', icons: '#d3271f' },
+    colors: { land: '#e9e4d8', water: '#3f78b0', parks: '#6c9a4b', buildings: '#b9b2a3', streets: '#f4f1ea', title: '#1f2a36', icons: '#d3271f', labels: '#1f2a36' },
   };
   const PARTS = [
     { key: 'land', name: 'Land & plate' },
@@ -50,6 +50,7 @@
     { key: 'streets', name: 'Streets on the base' },
     { key: 'title', name: 'Title' },
     { key: 'icons', name: 'Icons' },
+    { key: 'labels', name: 'Text labels' },
   ];
   const STREET_CATS = ['roads_major', 'roads_minor', 'roads_service', 'paths', 'rail'];
 
@@ -179,7 +180,7 @@
 
   // ---------- the plate ----------
   /**
-   * o: { s, frame, inner, board2, geom, iconsEngrave, textPaths, depthGrid, pins,
+   * o: { s, frame, inner, board2, geom, iconsEngrave, labelsEngrave, textPaths, depthGrid, pins,
    *      buildings3d: [{ g, h (m) }] | null }
    * Returns { tiles, regions, under, open, z, colors, warnings, plan }
    */
@@ -208,6 +209,7 @@
     const onBase = (k) => g[k] && cats[k] && cats[k].on && typeof cats[k].mode !== 'number';
     const want = {
       icons: o.iconsEngrave || [],
+      labels: o.labelsEngrave || [],
       title: o.textPaths || [],
       buildings: onBase('buildings') ? g.buildings : [],
       streets: G.union([].concat(...STREET_CATS.filter(onBase).map((k) => g[k]))),
@@ -216,7 +218,7 @@
     };
     const regions = {};
     let taken = [];
-    for (const key of ['icons', 'title', 'buildings', 'streets', 'parks', 'water']) {
+    for (const key of ['icons', 'labels', 'title', 'buildings', 'streets', 'parks', 'water']) {
       if (!want[key] || !want[key].length) continue;
       let r = G.intersect(want[key], open);
       if (taken.length) r = G.difference(r, taken);
@@ -294,7 +296,7 @@
 
     // cells of the plate: [{key (colour), paths, top(x,y), under(x,y), flat, solid}]
     const cells = [{ key: 'land', paths: under, top: () => seat, flat: true, solid: true }];
-    for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons']) {
+    for (const key of ['land', 'water', 'parks', 'buildings', 'streets', 'title', 'icons', 'labels']) {
       if (!regions[key] || !regions[key].length) continue;
       if (key === 'water') cells.push({ key, paths: regions[key], top: waterTop, flat: !depthInfo, solid: false });
       else if (key === 'buildings' && towers.length) {

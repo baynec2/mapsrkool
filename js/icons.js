@@ -211,8 +211,12 @@
     return true;
   }
 
-  /** Rings in mm (y up) for an icon of `size` mm placed with its anchor at (x, y). */
-  function iconRings(type, size, x, y) {
+  /**
+   * Rings in mm (y up) for an icon of `size` mm placed with its anchor at (x, y).
+   * Text labels (type 'text') take their words, font and angle from `mark`.
+   */
+  function iconRings(type, size, x, y, mark) {
+    if (type === 'text') return root.LMText && mark ? root.LMText.markRings(mark.text, mark.font, size, mark.angle, x, y) : [];
     const ic = ICONS[type] || ICONS.heart;
     return ic.rings.map((r) => r.map(([u, v]) => [x + (u - ic.anchor[0]) * size, y + (v - ic.anchor[1]) * size]));
   }

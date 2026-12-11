@@ -369,7 +369,7 @@
     }
     if (s.icons && s.icons.length && root.LMIcons) {
       const rings = [];
-      for (const ic of s.icons) if (ic.size > 0) rings.push(...G.unionEvenOdd(root.LMIcons.iconRings(ic.type, ic.size, ic.x, ic.y).map(G.toC)));
+      for (const ic of s.icons) if (ic.size > 0) rings.push(...G.unionEvenOdd(root.LMIcons.iconRings(ic.type, ic.size, ic.x, ic.y, ic).map(G.toC)));
       two.icons = G.intersect(G.union(rings), frame);
     }
     // buildings: one footprint each, with its own height

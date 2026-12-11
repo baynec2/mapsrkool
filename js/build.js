@@ -292,6 +292,30 @@
     const wood = lattice && s.wood ? s.wood : null;
     if (wood) for (let k = 2; k <= N; k++) if (wood.layers[k]) boards[k] = wood.layers[k].board;
 
+    // where the loose pieces of each board go: engraved on the board below, just inside
+    // their outline so the mark is hidden once they're glued down
+    const marksFor = (k) => {
+      if (s.placeMarks === false || k >= N) return { paths: [], n: 0 };
+      const comps = G.components(boards[k + 1]);
+      if (comps.length <= 1) return { paths: [], n: 0 };
+      let main = comps[0];
+      for (const c of comps) if (c.area > main.area) main = c;
+      // a piece stacked on one of the same shape (a building two layers tall) needs no mark
+      const below = G.components(boards[k]).sort((a, b) => a.area - b.area);
+      const sameBelow = (c) => {
+        let lo = 0, hi = below.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (below[m].area < c.area) lo = m + 1; else hi = m; }
+        for (let i = lo; i < below.length && below[i].area <= c.area / 0.85; i++) if (G.CL.Clipper.PointInPolygon(c.outer[0], below[i].outer)) return true;
+        return false;
+      };
+      const loose = comps.filter((c) => c !== main && !sameBelow(c));
+      if (!loose.length) return { paths: [], n: 0 };
+      // a 1.5 mm band inside the outline: small pieces get a solid patch, big ones just a border
+      const shape = loose.flatMap((c) => [c.outer, ...c.holes]);
+      const band = G.difference(G.offset(shape, -0.5, 'miter'), G.offset(shape, -2, 'miter'));
+      return { paths: G.dropSmall(G.intersect(band, boards[k]), 0.3), n: loose.length };
+    };
+
     const layers = [];
     for (let k = 1; k <= N; k++) {
       onStatus && onStatus(`Preparing layer ${k} of ${N}…`);
@@ -307,6 +331,8 @@
       }
       if (icons.engrave.length) eng = eng.concat(G.intersect(icons.engrave, mapVisible));
       if (text.paths.length && !textCut) eng = eng.concat(G.intersect(text.paths, visible));
+      const marks = marksFor(k);
+      if (marks.paths.length) eng = eng.concat(marks.paths);
       eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
       // alignment guides: outline of the next layer's holes, scored lightly
       let score = [];
@@ -338,14 +364,15 @@
       const w = wood && wood.layers[k];
       layers.push(w
         ? { n: k, board: boards[k], visible, cut: w.cut, score: w.score, outline: [], engrave: w.engrave, pieces: countPieces(boards[k]), fromZip: true }
-        : { n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]) });
+        : { n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]), marks: marks.paths.length ? marks.n : 0 });
     }
     // 3D-printed backer: layer 1 becomes a coloured plate instead of a board
     let base = null;
     if (lattice && N >= 2 && s.printBase && s.printBase.on && root.LMPrintBase && root.LMPrint) {
       onStatus && onStatus('Shaping the printed base…');
       base = root.LMPrintBase.build({
-        s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engrave,
+        s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engraveText.length ? G.difference(icons.engrave, icons.engraveText) : icons.engrave,
+        labelsEngrave: icons.engraveText,
         textPaths: text.paths, depthGrid, pins, buildings3d: buildingFootprints(data, s, inner),
       });
       warnings.push(...base.warnings);
@@ -385,17 +412,17 @@
    * mode 'engrave' -> raster-engraved on the visible surface
    */
   function iconGeometry(s, frame, N) {
-    const out = { raised: [], halo: [], cut: [], engrave: [], solid: [] };
+    const out = { raised: [], halo: [], cut: [], engrave: [], solid: [], engraveText: [] };
     const gap = Math.max(0.8, s.minDetail * 1.5);
     for (const ic of s.icons || []) {
       if (!root.LMIcons || !(ic.size > 0)) continue;
-      const rings = root.LMIcons.iconRings(ic.type, ic.size, ic.x, ic.y).map(G.toC);
+      const rings = root.LMIcons.iconRings(ic.type, ic.size, ic.x, ic.y, ic).map(G.toC);
       const geom = G.intersect(G.unionEvenOdd(rings), frame);
       if (!geom.length) continue;
       let mode = ic.mode;
       if (s.style === 'lattice') {
         // lattice: icons are solid wood pieces joined into the street network
-        if (mode === 'engrave') out.engrave = out.engrave.concat(geom);
+        if (mode === 'engrave') { out.engrave = out.engrave.concat(geom); if (ic.type === 'text') out.engraveText = out.engraveText.concat(geom); }
         else out.solid.push({ level: mode === 'raised' ? N : Math.max(N >= 2 ? 2 : 1, Math.min(+mode, N)), geom });
         continue;
       }
@@ -408,6 +435,7 @@
         out.cut.push({ depth: Math.min(mode, N - 1), geom });
       } else {
         out.engrave = out.engrave.concat(geom);
+        if (ic.type === 'text') out.engraveText = out.engraveText.concat(geom);
       }
     }
     if (out.raised.length) out.raised = G.union(out.raised);
@@ -429,14 +457,22 @@
     }
     for (let k = 1; k <= N; k++) {
       if (k === 1 && N >= 2) { boards.push(frame); continue; } // solid backer
-      let mat = [];
-      for (const cat of Object.keys(geom)) { const L = levelOf(cat); if (L !== null && L >= k) mat = mat.concat(geom[cat]); }
-      for (const ic of icons.solid) if (ic.level >= k) mat = mat.concat(ic.geom);
-      mat = G.intersect(G.union(mat), inner);
-      mat = G.opening(mat, Math.min(s.minDetail / 2, (s.minStrip || 1.2) * 0.35));
+      let mat = [], own = []; // buildings and icons stand on their own, so the loose-bits rule doesn't apply to them
+      for (const cat of Object.keys(geom)) {
+        const L = levelOf(cat);
+        if (L !== null && L >= k) (cat === 'buildings' ? own : mat).push(...geom[cat]);
+      }
+      for (const ic of icons.solid) if (ic.level >= k) own.push(...ic.geom);
+      const r = Math.min(s.minDetail / 2, (s.minStrip || 1.2) * 0.35);
+      mat = G.opening(G.intersect(G.union(mat), inner), r);
       let board = rim.length ? G.union(mat, rim) : mat;
       if (k > 1) board = G.intersect(board, boards[k - 1]);
       board = keepConnected(G.clean(board, 0.01), s.looseMin == null ? 60 : s.looseMin);
+      if (own.length) {
+        let b = G.opening(G.intersect(G.union(own), inner), r);
+        if (k > 1) b = G.intersect(b, boards[k - 1]);
+        if (b.length) board = G.union(board, G.clean(b, 0.01));
+      }
       board = G.dropSmall(board, minArea);
       boards.push(board);
     }

@@ -235,6 +235,7 @@
         <label class="field lat-only">Remove loose bits smaller than (mm²)<input id="looseMin" type="number" min="0" step="10" value="60">
           <small>Street pieces that don't connect to the main lattice are dropped unless they're at least this big.</small></label>
         <label class="check"><input type="checkbox" id="guides" checked> Score alignment guides for gluing (blue lines)</label>
+        <label class="check"><input type="checkbox" id="placeMarks" checked> Engrave where loose pieces go (buildings, islands, icons) on the layer below</label>
         <label class="check"><input type="checkbox" id="pins"> Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)</label>
       </details>
     </section>
@@ -295,8 +296,11 @@
     <!-- ICONS -->
     <section>
       <h2><span class="num quiet">★</span>Icons <small class="opt">optional</small></h2>
-      <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b>, then click the spot on the map. Drag icons to move them.</p>
-      <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
+      <p class="hint">Mark special places — home, where you met, a favourite café. Click <b>Add icon</b> or <b>Add text</b>, then click the spot on the map. Drag them to move them.</p>
+      <div class="add-row">
+        <button type="button" id="addIcon" class="add-icon">＋ Add icon</button>
+        <button type="button" id="addText" class="add-icon">＋ Add text</button>
+      </div>
       <div class="icon-search">
         <input type="search" id="iconQuery" placeholder="Search icons — e.g. lab, coffee, dog, anchor" aria-label="Search icons" autocomplete="off">
         <div id="iconResults" class="icon-results"></div>

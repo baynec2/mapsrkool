@@ -9,7 +9,7 @@
   // ---------------- state ----------------
   const st = {
     W: 304.8, H: 304.8, units: 'in', shape: 'rect', border: 6, bed: '813x508',
-    layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, pins: false,
+    layers: 3, thickness: 3, widthScale: 1.4, minDetail: 0.6, guides: true, placeMarks: true, pins: false,
     style: 'lattice', materials: null, minStrip: 1.2, looseMin: 60, label: { on: true, title: '', sub: '', subMode: 'auto', showSub: true, pos: 'bottom', font: 'oswald', size: 8, mode: 'engrave', upper: true },
     mode: 'laser', print: null,
     cats: {}, icons: [], customIcons: {}, depth: { method: 'balanced', custom: '', unknown: 'estimate', assumed: '' },
@@ -455,7 +455,7 @@
     renderPrintBaseUI();
     $('widthScale').value = st.widthScale; $('wsOut').textContent = (+st.widthScale).toFixed(2) + '×';
     $('minDetail').value = st.minDetail; $('mdOut').textContent = (+st.minDetail).toFixed(1);
-    $('guides').checked = st.guides; $('pins').checked = st.pins;
+    $('guides').checked = st.guides; $('placeMarks').checked = st.placeMarks !== false; $('pins').checked = st.pins;
     $('minStrip').value = st.minStrip; $('msOut').textContent = (+st.minStrip).toFixed(1);
     $('looseMin').value = st.looseMin;
   }
@@ -469,6 +469,7 @@
     { key: 'streets', label: 'Streets left on the base' },
     { key: 'title', label: 'Title (cut-out letters)' },
     { key: 'icons', label: 'Engraved icons' },
+    { key: 'labels', label: 'Text labels' },
   ];
   function renderPrintBaseUI() {
     const P = st.printBase;
@@ -599,6 +600,7 @@
   $('widthScale').addEventListener('input', () => { st.widthScale = +$('widthScale').value; $('wsOut').textContent = st.widthScale.toFixed(2) + '×'; changed(); });
   $('minDetail').addEventListener('input', () => { st.minDetail = +$('minDetail').value; $('mdOut').textContent = st.minDetail.toFixed(1); changed(); });
   $('guides').addEventListener('change', () => { st.guides = $('guides').checked; changed(); });
+  $('placeMarks').addEventListener('change', () => { st.placeMarks = $('placeMarks').checked; changed(); });
   $('pins').addEventListener('change', () => { st.pins = $('pins').checked; changed(); });
   $('minStrip').addEventListener('input', () => { st.minStrip = +$('minStrip').value; $('msOut').textContent = st.minStrip.toFixed(1); changed(); });
   $('looseMin').addEventListener('change', () => { st.looseMin = Math.max(0, +$('looseMin').value || 0); changed(); });
@@ -681,7 +683,7 @@
     if (st.style === 'lattice') {
       o.push(['raised', 'Solid, full height']);
       for (let k = 2; k < N; k++) o.push([String(k), `Solid up to layer ${k}`]);
-      o.push(['engrave', 'Engrave']);
+      o.push(['engrave', printedBase() ? 'Printed in colour on the base' : 'Engrave']);
     } else {
       if (N > 1) o.push(['raised', 'Solid top, outlined']);
       o.push(['engrave', 'Engrave on surface']);
@@ -696,25 +698,34 @@
       else if (typeof ic.mode === 'number' && ic.mode > st.layers - 1) ic.mode = st.layers - 1;
     }
   }
-  function renderIcons() {
-    // markers
+  /** Redraw just the map markers (typing in a text box keeps its focus). */
+  function renderMarkers() {
     iconLayer.clearLayers();
     const k = pxPerMm();
     st.icons.forEach((ic) => {
-      const px = Math.max(14, ic.size * k);
-      const a = ICONS[ic.type] ? ICONS[ic.type].anchor : [0, 0];
+      let icon;
+      if (ic.type === 'text') {
+        const t = textMarker(ic, k);
+        icon = L.divIcon({ className: 'lm-marker lm-text' + (selIcon === ic.id ? ' sel' : ''), html: t.html, iconSize: t.size, iconAnchor: t.anchor });
+      } else {
+        const px = Math.max(14, ic.size * k);
+        const a = ICONS[ic.type] ? ICONS[ic.type].anchor : [0, 0];
+        icon = L.divIcon({ className: 'lm-marker' + (selIcon === ic.id ? ' sel' : ''), html: iconSvg(ic.type, iconFill(ic)), iconSize: [px, px], iconAnchor: [(a[0] + 0.5) * px, (0.5 - a[1]) * px] });
+      }
       const m = L.marker([ic.lat, ic.lng], {
-        draggable: true, keyboard: false, title: (ICONS[ic.type] || ICONS.heart).label.slice(2),
-        icon: L.divIcon({ className: 'lm-marker' + (selIcon === ic.id ? ' sel' : ''), html: iconSvg(ic.type, iconFill(ic)), iconSize: [px, px], iconAnchor: [(a[0] + 0.5) * px, (0.5 - a[1]) * px] }),
+        draggable: true, keyboard: false, title: ic.type === 'text' ? ic.text : (ICONS[ic.type] || ICONS.heart).label.slice(2), icon,
       });
       m.on('dragend', () => { const p = m.getLatLng(); ic.lat = p.lat; ic.lng = p.lng; selIcon = ic.id; renderIcons(); changed(); });
       m.on('click', () => { selIcon = ic.id; renderIcons(); });
       m.addTo(iconLayer);
     });
-    // list
+  }
+  function renderIcons() {
+    renderMarkers();
     const list = $('iconList');
     list.innerHTML = '';
     st.icons.forEach((ic, i) => {
+      if (ic.type === 'text') { list.appendChild(textRow(ic, i)); return; }
       const row = document.createElement('div');
       row.className = 'icon-row' + (selIcon === ic.id ? ' sel' : '');
       row.innerHTML =
@@ -732,18 +743,70 @@
       list.appendChild(row);
     });
   }
-  function setPlacing(on) {
+  /** Map marker for a text label: its real letter shapes, at the map's scale. */
+  function textMarker(ic, k) {
+    const rings = LMIcons.iconRings('text', ic.size, 0, 0, ic);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (!rings.length) { x0 = y0 = -ic.size / 2; x1 = y1 = ic.size / 2; }
+    const pad = 1, w = (x1 - x0 + 2 * pad) * k, h = (y1 - y0 + 2 * pad) * k;
+    const d = rings.map((r) => 'M' + r.map(([x, y]) => `${((x - x0 + pad) * k).toFixed(1)} ${((y1 - y + pad) * k).toFixed(1)}`).join('L') + 'Z').join('');
+    return {
+      html: `<svg viewBox="0 0 ${w.toFixed(1)} ${h.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"><path d="${d}" fill="${iconFill(ic)}" fill-rule="evenodd"/></svg>`,
+      size: [w, h], anchor: [(-x0 + pad) * k, (y1 + pad) * k],
+    };
+  }
+  const escAttr = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function textRow(ic, i) {
+    const row = document.createElement('div');
+    row.className = 'icon-row text-row' + (selIcon === ic.id ? ' sel' : '');
+    row.innerHTML =
+      `<span class="tglyph" aria-hidden="true">T</span>` +
+      `<input type="text" class="ttext" value="${escAttr(ic.text)}" aria-label="label text" placeholder="Text">` +
+      `<span class="sz"><input type="number" class="tsize" min="2" max="80" step="0.5" value="${ic.size}" aria-label="letter height in mm" title="Letter height (mm)"></span>` +
+      `<select class="tmode" aria-label="how the text is made">${iconModeOptions(ic)}</select>` +
+      `<button type="button" class="del" title="Remove text" aria-label="remove text">✕</button>` +
+      `<span></span><select class="tfont" aria-label="font">${Object.entries(LMText.FONTS).map(([k2, v]) => `<option value="${k2}" ${k2 === ic.font ? 'selected' : ''}>${v}</option>`).join('')}</select>` +
+      `<span class="sz deg"><input type="number" class="tangle" min="-180" max="180" step="5" value="${ic.angle || 0}" aria-label="angle in degrees" title="Angle (degrees, anticlockwise)"></span>`;
+    const q = (c) => row.querySelector(c);
+    q('.ttext').oninput = () => { ic.text = q('.ttext').value; renderMarkers(); };
+    q('.ttext').onchange = () => { ic.text = q('.ttext').value; changed(); };
+    q('.tsize').onchange = () => { ic.size = Math.max(2, Math.min(80, +q('.tsize').value || 6)); renderIcons(); changed(); };
+    q('.tmode').onchange = () => { const v = q('.tmode').value; ic.mode = /^\d+$/.test(v) ? +v : v; renderIcons(); changed(); };
+    q('.tfont').onchange = () => { ic.font = q('.tfont').value; renderIcons(); changed(); };
+    q('.tangle').onchange = () => { ic.angle = Math.max(-180, Math.min(180, +q('.tangle').value || 0)); renderIcons(); changed(); };
+    q('.del').onclick = () => { st.icons.splice(i, 1); renderIcons(); changed(); };
+    row.addEventListener('focusin', () => { if (selIcon !== ic.id) { selIcon = ic.id; renderMarkers(); list().querySelectorAll('.icon-row').forEach((r) => r.classList.toggle('sel', r === row)); } });
+    return row;
+  }
+  const list = () => $('iconList');
+  function setPlacing(on, what) {
     placing = on;
-    $('addIcon').classList.toggle('placing', on);
-    $('addIcon').textContent = on ? 'Click the map to place it… (Esc to cancel)' : '＋ Add icon';
+    for (const id of ['addIcon', 'addText']) $(id).classList.remove('placing');
+    $('addIcon').textContent = '＋ Add icon';
+    $('addText').textContent = '＋ Add text';
+    if (on) {
+      const b = $(what === 'text' ? 'addText' : 'addIcon');
+      b.classList.add('placing');
+      b.textContent = 'Click the map… (Esc cancels)';
+    }
     $('mapWrap').classList.toggle('placing', on);
   }
   $('addIcon').addEventListener('click', () => {
-    if (placing) return setPlacing(false);
+    if (placing) { nextType = null; return setPlacing(false); }
     showTab('map');
     setPlacing(true);
   });
+  $('addText').addEventListener('click', () => {
+    if (placing) { nextType = null; return setPlacing(false); }
+    nextType = 'text';
+    showTab('map');
+    setPlacing(true, 'text');
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) { nextType = null; setPlacing(false); } });
+  /** What the build needs to know about an icon or text label at (x, y) mm. */
+  const markOut = (ic, x, y) => Object.assign({ type: ic.type, size: ic.size, mode: ic.mode, lat: ic.lat, lng: ic.lng, x, y },
+    ic.type === 'text' ? { text: ic.text, font: ic.font, angle: ic.angle || 0 } : {});
 
   // search thousands of solid icons online (Iconify); the picked shape is kept in st.customIcons
   const ICON_API = 'https://api.iconify.design';
@@ -851,19 +914,30 @@
   map.on('click', (e) => {
     if (!placing) return;
     setPlacing(false);
-    const last = st.icons[st.icons.length - 1];
-    const ic = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
-      lat: e.latlng.lat, lng: e.latlng.lng,
-      type: nextType || (last ? last.type : 'heart'),
-      size: last ? last.size : Math.round(Math.max(8, Math.min(st.W, st.H) * 0.05)),
-      mode: st.layers > 1 ? 'raised' : 'engrave',
-    };
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    let ic;
+    if (nextType === 'text') {
+      const lastT = [...st.icons].reverse().find((x) => x.type === 'text');
+      ic = {
+        id, lat: e.latlng.lat, lng: e.latlng.lng, type: 'text', text: 'Your text',
+        font: lastT ? lastT.font : st.label.font || 'oswald', size: lastT ? lastT.size : 6, angle: 0,
+        mode: lastT ? lastT.mode : 'engrave',
+      };
+    } else {
+      const last = [...st.icons].reverse().find((x) => x.type !== 'text');
+      ic = {
+        id, lat: e.latlng.lat, lng: e.latlng.lng,
+        type: nextType || (last ? last.type : 'heart'),
+        size: last ? last.size : Math.round(Math.max(8, Math.min(st.W, st.H) * 0.05)),
+        mode: st.layers > 1 ? 'raised' : 'engrave',
+      };
+    }
     nextType = null;
     st.icons.push(ic);
     selIcon = ic.id;
     renderIcons();
     changed();
+    if (ic.type === 'text') { const t = list().querySelector('.icon-row.sel .ttext'); if (t) { t.focus(); t.select(); } }
   });
   map.on('zoomend', renderIcons);
 
@@ -901,14 +975,15 @@
       }
       if (!layers[2] || !layers[2].board.length) throw new Error('That ZIP has no layer 2 file to fit the base to.');
       // the design that was cut
-      for (const k of ['W', 'H', 'shape', 'border', 'layers', 'thickness', 'widthScale', 'minDetail', 'guides', 'style', 'minStrip', 'looseMin']) if (s[k] != null) st[k] = s[k];
+      for (const k of ['W', 'H', 'shape', 'border', 'layers', 'thickness', 'widthScale', 'minDetail', 'guides', 'placeMarks', 'style', 'minStrip', 'looseMin']) if (s[k] != null) st[k] = s[k];
       if (Array.isArray(s.materials)) st.materials = s.materials.slice();
       st.pins = !!(s.pins && s.pins.on);
       if (s.cats) st.cats = JSON.parse(JSON.stringify(s.cats));
       if (s.depth) st.depth = Object.assign({}, s.depth);
       if (s.label) st.label = Object.assign({}, st.label, s.label);
       for (const [id, c] of Object.entries(s.customIcons || {})) if (LMIcons.addCustom(id, c.label, c.rings)) st.customIcons[id] = c;
-      st.icons = (s.icons || []).map((ic, i) => ({ id: 'z' + i + Date.now().toString(36), lat: ic.lat, lng: ic.lng, type: ic.type, size: ic.size, mode: ic.mode }));
+      st.icons = (s.icons || []).map((ic, i) => Object.assign({ id: 'z' + i + Date.now().toString(36), lat: ic.lat, lng: ic.lng, type: ic.type, size: ic.size, mode: ic.mode },
+        ic.type === 'text' ? { text: ic.text || '', font: ic.font || 'oswald', angle: ic.angle || 0 } : {}));
       // the base: keep the fit it was made with, if it had one
       if (s.printBase) st.printBase = Object.assign(st.printBase, JSON.parse(JSON.stringify(s.printBase)), { colors: Object.assign({}, st.printBase.colors, s.printBase.colors || {}) });
       st.printBase.on = true;
@@ -973,7 +1048,7 @@
     const [bw, bh] = st.bed.split('x').map(Number);
     return {
       W: st.W, H: st.H, shape: st.shape, border: st.border, layers: st.layers, thickness: st.thickness,
-      widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides,
+      widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides, placeMarks: st.placeMarks !== false,
       style: st.style, materials: st.materials.slice(0, st.layers), minStrip: st.minStrip, looseMin: st.looseMin,
       label: resolvedLabel(cur && cur.center),
       pins: { on: st.pins, d: 3 }, bed: { w: Math.max(bw, bh), h: Math.min(bw, bh) },
@@ -1117,7 +1192,7 @@
         data.bedGrid = raw.bgrid;
         await lakeDepths(data, allowFetch);
       }
-      s.icons = st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, mode: ic.mode, lat: ic.lat, lng: ic.lng, x, y }; });
+      s.icons = st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return markOut(ic, x, y); });
       const t0 = performance.now();
       result = LMBuild.buildLayers(data, s, setStatus);
       built = s;
@@ -1166,7 +1241,7 @@
       if (!raw.pgrid || raw.pgridKey !== key) { raw.pgrid = LMBathy.blur(LMBathy.sampleGrid(raw.elev, cur.bbox, s.W, s.H, Math.max(s.W, s.H) / 240), 1, 2); raw.pgridKey = key; }
       grid = raw.pgrid;
     }
-    s.icons = st.print.on.icons ? st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return { type: ic.type, size: ic.size, x, y }; }) : [];
+    s.icons = st.print.on.icons ? st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return markOut(ic, x, y); }) : [];
     const t0 = performance.now();
     result = LMPrint.buildPrint(data, s, grid, setStatus);
     result.kind = 'print';
