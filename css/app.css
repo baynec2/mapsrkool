@@ -295,3 +295,6 @@ a { color: var(--link); }
 /* match the landing page: warm light on the navy, and a muted, warm street map */
 html, body { background: radial-gradient(90vw 70vw at 80% 10%, #10243a 0%, var(--ground) 70%) fixed; }
 .leaflet-tile-pane { filter: saturate(.38) sepia(.22) brightness(.93) contrast(.96); }
+.outline-search { margin: -2px 0 12px; }
+.outline-search .hint:empty { display: none; }
+.icon-results button.on { border-color: var(--kerf); box-shadow: 0 0 0 2px rgba(226,196,143,.45); }

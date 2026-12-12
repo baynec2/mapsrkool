@@ -33,6 +33,7 @@
   if (migrateToLattice) { st.widthScale = 1.4; if (st.layers < 2) st.layers = 2; }
   if (!Array.isArray(st.icons)) st.icons = [];
   if (!st.customIcons || typeof st.customIcons !== 'object') st.customIcons = {};
+  if (!st.outline || !Array.isArray(st.outline.rings)) st.outline = null; // the custom map outline, from the icon library
   for (const [id, c] of Object.entries(st.customIcons)) LMIcons.addCustom(id, c.label, c.rings);
   st.depth = Object.assign({ method: 'balanced', custom: '', unknown: 'estimate', assumed: '' }, saved.depth || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
@@ -167,6 +168,10 @@
       const rr = Math.min(r.w, r.h) / 2, cx = r.x + r.w / 2, cy = r.y + r.h / 2;
       return `M${cx - rr},${cy}a${rr},${rr} 0 1,0 ${rr * 2},0a${rr},${rr} 0 1,0 ${-rr * 2},0Z`;
     }
+    if (st.shape === 'custom' && st.outline) {
+      const k = r.w / st.W, rings = LMBuild.outlineRings({ W: st.W, H: st.H, outline: st.outline });
+      return rings.map((q) => 'M' + q.map(([x, y]) => `${(r.x + x * k).toFixed(1)},${(r.y + (st.H - y) * k).toFixed(1)}`).join('L') + 'Z').join('');
+    }
     if (st.shape === 'hex') {
       const { x, y, w, h } = r;
       return `M${x},${y + h / 2}L${x + w / 4},${y}L${x + 3 * w / 4},${y}L${x + w},${y + h / 2}L${x + 3 * w / 4},${y + h}L${x + w / 4},${y + h}Z`;
@@ -203,8 +208,8 @@
     });
   }
   function frameOverlay(r) {
-    const s = { W: st.W, H: st.H, shape: st.shape, border: st.border, label: resolvedLabel() };
-    const key = JSON.stringify([r, s]);
+    const s = { W: st.W, H: st.H, shape: st.shape, border: st.border, label: resolvedLabel(), outline: st.shape === 'custom' ? st.outline : null };
+    const key = JSON.stringify([r, s.W, s.H, s.shape, s.border, s.label, s.outline && s.outline.id]);
     if (key === ovKey) return ovSvg;
     const k = r.w / st.W, S = LMGeom.SCALE;
     const d = (paths) => paths.map((p) => 'M' + p.map((q) => `${(r.x + (q.X / S) * k).toFixed(1)},${(r.y + (st.H - q.Y / S) * k).toFixed(1)}`).join('L') + 'Z').join('');
@@ -299,6 +304,10 @@
     const opt = [...$('preset').options].find((o) => o.value === key);
     $('preset').value = opt ? key : 'custom';
     document.querySelectorAll('#shape button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.shape));
+    $('outlineBox').hidden = st.shape !== 'custom';
+    $('outlineNow').textContent = st.shape !== 'custom' ? '' : st.outline
+      ? `Outline: ${st.outline.label.replace(/^• /, '')}. Search to change it.`
+      : 'Search for a shape to use as the outline of your map.';
     $('border').value = st.border;
     $('bed').value = st.bed;
     checkBed();
@@ -342,8 +351,27 @@
   document.querySelectorAll('#shape button').forEach((b) => b.addEventListener('click', () => {
     st.shape = b.dataset.v;
     if (st.shape === 'circle') st.H = st.W = Math.min(st.W, st.H);
+    if (st.shape === 'custom' && st.outline) fitToOutline();
     syncSizeInputs(); changed(true);
+    if (st.shape === 'custom' && !st.outline) $('outlineQuery').focus();
   }));
+  // custom outline: any solid shape from the icon library becomes the edge of the map
+  let outlineTimer = null;
+  /** Match the height to the outline's proportions, so the frame has no wasted space. */
+  function fitToOutline() {
+    const [w, h] = LMBuild.outlineAspect(st.outline);
+    if (w > 0 && h > 0) st.H = Math.round(st.W * (h / w) * 10) / 10;
+  }
+  const searchOutlines = (q) => iconSearch(q, $('outlineResults'), $('outlineNote'), (f, b) => {
+    st.outline = { id: f.id, label: f.label, rings: f.rings };
+    $('outlineResults').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    fitToOutline(); syncSizeInputs(); changed(true);
+  }, 'Click one to make it the outline. The map fits inside it, with the solid border around the edge.');
+  $('outlineQuery').addEventListener('input', () => {
+    clearTimeout(outlineTimer);
+    outlineTimer = setTimeout(() => searchOutlines($('outlineQuery').value.trim()), 350);
+  });
+  $('outlineQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(outlineTimer); searchOutlines($('outlineQuery').value.trim()); } });
   $('border').addEventListener('change', () => { st.border = Math.max(0, +$('border').value || 0); changed(); });
   $('bed').addEventListener('change', () => { st.bed = $('bed').value; checkBed(); changed(); });
 
@@ -863,15 +891,16 @@
     university: ['school', 'graduation-cap'], college: ['school', 'graduation-cap'], park: ['tree', 'pine-tree', 'bench'],
     airport: ['airplane'], station: ['train', 'subway'], shop: ['store', 'shopping'], dog: ['dog', 'paw'], cat: ['cat', 'paw'],
   };
-  let iconSearchSeq = 0, iconSearchTimer = null;
+  let iconSearchTimer = null;
   const prettyIconName = (prefix, name) => {
     const set = { mdi: 'Material Design', 'material-symbols': 'Material Symbols', ph: 'Phosphor' }[prefix] || prefix;
     const n = name.replace(/-/g, ' ');
     return `${n.charAt(0).toUpperCase()}${n.slice(1)} (${set})`;
   };
-  async function searchIcons(q) {
-    const seq = ++iconSearchSeq;
-    const box = $('iconResults'), note = $('iconSearchNote');
+  /** Search the icon library and show the solid shapes in box; onPick gets {id, label, rings}. */
+  async function iconSearch(q, box, note, onPick, pickNote) {
+    const seq = String(+(box.dataset.seq || 0) + 1);
+    box.dataset.seq = seq;
     if (q.length < 2) { box.innerHTML = ''; note.textContent = ''; return; }
     note.textContent = 'Searching…';
     try {
@@ -903,7 +932,7 @@
       await Promise.all(Object.entries(byPrefix).map(async ([p, names]) => {
         sets[p] = await (await fetch(`${ICON_API}/${p}.json?icons=${names.map(encodeURIComponent).join(',')}`)).json();
       }));
-      if (seq !== iconSearchSeq) return;
+      if (seq !== box.dataset.seq) return;
       const found = [];
       for (const [p, n] of ids) {
         const set = sets[p], ic = set && set.icons && set.icons[n];
@@ -922,17 +951,19 @@
         b.setAttribute('aria-label', f.label.slice(2));
         const d = f.rings.map((r) => 'M' + r.map(([u, v]) => `${((u + 0.5) * 100).toFixed(1)} ${((0.5 - v) * 100).toFixed(1)}`).join('L') + 'Z').join('');
         b.innerHTML = `<svg viewBox="0 0 100 100"><path d="${d}" fill-rule="evenodd"/></svg>`;
-        b.onclick = () => pickSearchedIcon(f);
+        b.onclick = () => onPick(f, b);
         box.appendChild(b);
       }
-      note.textContent = found.length ? 'Click one, then click the map to place it. Icons you pick also appear in each icon’s shape menu.' : `No icons found for “${q}”. Try a simpler word.`;
+      note.textContent = found.length ? pickNote : `No icons found for “${q}”. Try a simpler word.`;
     } catch (e) {
-      if (seq !== iconSearchSeq) return;
+      if (seq !== box.dataset.seq) return;
       console.warn('icon search failed', e);
       box.innerHTML = '';
       note.textContent = 'Couldn’t reach the icon library. Icon search needs an internet connection.';
     }
   }
+  const searchIcons = (q) => iconSearch(q, $('iconResults'), $('iconSearchNote'), pickSearchedIcon,
+    'Click one, then click the map to place it. Icons you pick also appear in each icon’s shape menu.');
   function pickSearchedIcon(f) {
     LMIcons.addCustom(f.id, f.label, f.rings);
     st.customIcons[f.id] = { label: f.label, rings: f.rings };
@@ -1016,6 +1047,7 @@
       if (!layers[2] || !layers[2].board.length) throw new Error('That ZIP has no layer 2 file to fit the base to.');
       // the design that was cut
       for (const k of ['W', 'H', 'shape', 'border', 'layers', 'thickness', 'widthScale', 'minDetail', 'guides', 'placeMarks', 'style', 'minStrip', 'looseMin']) if (s[k] != null) st[k] = s[k];
+      if (s.outline && Array.isArray(s.outline.rings)) st.outline = s.outline;
       if (Array.isArray(s.materials)) st.materials = s.materials.slice();
       st.pins = !!(s.pins && s.pins.on);
       if (s.cats) st.cats = JSON.parse(JSON.stringify(s.cats));
@@ -1088,6 +1120,7 @@
     const [bw, bh] = st.bed.split('x').map(Number);
     return {
       W: st.W, H: st.H, shape: st.shape, border: st.border, layers: st.layers, thickness: st.thickness,
+      outline: st.shape === 'custom' ? st.outline : null,
       widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides, placeMarks: st.placeMarks !== false,
       style: st.style, materials: st.materials.slice(0, st.layers), minStrip: st.minStrip, looseMin: st.looseMin,
       label: resolvedLabel(cur && cur.center),
@@ -1268,7 +1301,7 @@
     label.on = label.on && st.print.on.title;
     const cats = {};
     for (const c of CATS) cats[c.key] = { on: catOn(c.key), mode: 1 };
-    return { kind: 'print', W: st.W, H: st.H, shape: st.shape, border: st.border, label, cats, mmPerM: st.W / widthM, print: JSON.parse(JSON.stringify(st.print)) };
+    return { kind: 'print', W: st.W, H: st.H, shape: st.shape, outline: st.shape === 'custom' ? st.outline : null, border: st.border, label, cats, mmPerM: st.W / widthM, print: JSON.parse(JSON.stringify(st.print)) };
   }
   async function runPrint() {
     const s = printSettings();
@@ -1610,16 +1643,16 @@
   });
 
   // ---------------- order this map ----------------
-  const shapeName = (k) => ({ rect: 'rectangle', circle: 'circle', hex: 'hexagon' }[k] || k);
+  const shapeName = (k, o) => (k === 'custom' ? `custom outline (${o ? o.label.replace(/^• /, '') : 'none chosen'})` : ({ rect: 'rectangle', circle: 'circle', hex: 'hexagon' }[k] || k));
   /** A few lines describing the design, for the order email. */
   function designSummary(meta) {
     const s = built, mm = (v) => `${v.toFixed(0)} mm (${(v / 25.4).toFixed(1)} in)`;
     const out = [`Place: ${meta.place}`, `Area: ${meta.areaText || ''} — centre ${meta.center}`];
     if (result.kind === 'print') {
-      out.push(`Made by: 3D print`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape)}`);
+      out.push(`Made by: 3D print`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape, s.outline)}`);
     } else {
       const style = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic' }[s.style] || s.style;
-      out.push(`Made by: laser cut — ${style}, ${s.layers} layers of ${s.thickness} mm`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape)}, border ${s.border} mm`);
+      out.push(`Made by: laser cut — ${style}, ${s.layers} layers of ${s.thickness} mm`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape, s.outline)}, border ${s.border} mm`);
       if (s.materials && s.materials.length) out.push(`Boards (bottom → top): ${s.materials.join(', ')}`);
       if (result.base) out.push(`Printed base: yes (${result.base.tiles.length} tile${result.base.tiles.length === 1 ? '' : 's'})`);
     }

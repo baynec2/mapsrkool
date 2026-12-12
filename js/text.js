@@ -127,9 +127,18 @@
    * Text geometry for the label: { paths (Clipper, unioned), warnings }.
    * Fonts are scaled down automatically if a line is too long for its edge.
    */
+  // custom outlines: where each layout put the title's solid plate (Clipper paths), per settings object
+  const plates = new WeakMap();
+  /** The solid plate the title sits on inside a custom outline ([] if there is no title). */
+  function plate(s) {
+    if (!plates.has(s)) geometry(s);
+    return plates.get(s) || [];
+  }
+
   function geometry(s) {
     const L = s.label;
     const warnings = [];
+    if (s.shape === 'custom') plates.set(s, []);
     if (!L || !L.on) return { paths: [], warnings };
     const font = getFont(L.font) || getFont('oswald');
     if (!font) return { paths: [], warnings: ['Title text could not be drawn (font failed to load).'] };
@@ -173,6 +182,38 @@
         return;
       }
 
+      if (s.shape === 'custom') { // find the spot nearest this edge, inside the border, that is wide enough
+        const G = root.LMGeom, frame = root.LMBuild.makeFrame(s);
+        const room = s.border > 0 ? G.offset(frame, -s.border) : frame;
+        const pd = pad(T0);
+        const hT = m.t ? T : 0, hS = m.s ? (t ? T * SUB_RATIO : subH) : 0;
+        const gap = m.t && m.s ? T * GAP_RATIO : 0;
+        let spot = null;
+        for (let tries = 0; tries < 9 && !spot; tries++) {
+          const w = widest() + 2 * pd, h = (hT + gap + hS) * scale + 2 * pd;
+          const step = Math.max(0.5, H / 140), ys = [];
+          for (let y = 0; y <= H - h; y += step) ys.push(y);
+          if (edge === 'top') ys.reverse();
+          for (const y of ys.slice(0, Math.ceil(ys.length * 0.55))) {
+            const strip = G.intersect(room, G.rect(0, y, W, y + h));
+            if (!strip.length) continue;
+            let x0 = Infinity, x1 = -Infinity;
+            for (const path of strip) for (const q of path) { x0 = Math.min(x0, q.X / G.SCALE); x1 = Math.max(x1, q.X / G.SCALE); }
+            if (x1 - x0 < w) continue;
+            const cx = (x0 + x1) / 2, box = G.rect(cx - w / 2, y, cx + w / 2, y + h);
+            const outside = G.difference(box, room).reduce((a, path) => a + Math.abs(G.area(path)), 0);
+            if (outside < w * h * 0.002) { spot = { cx, y, w, h }; break; }
+          }
+          if (!spot) { scale *= 0.85; m = make(scale); }
+        }
+        if (!spot) { warnings.push('The title doesn’t fit inside this outline. Try a smaller title, or a bigger map.'); return; }
+        plates.set(s, G.union((plates.get(s) || []).concat(G.rect(spot.cx - spot.w / 2, spot.y, spot.cx + spot.w / 2, spot.y + spot.h))));
+        let y = spot.y + pd;
+        if (m.s) { rings.push(...placeStraight(m.s, spot.cx, y)); y += hS * scale + gap * scale; }
+        if (m.t) rings.push(...placeStraight(m.t, spot.cx, y));
+        if (scale < 0.999) warnings.push(`The title was shrunk to ${Math.round(scale * 100)}% to fit inside the outline.`);
+        return;
+      }
       const band = edge === 'bottom' ? bd.bottom : bd.top;
       const hT = m.t ? T : 0, hS = m.s ? (t ? T * SUB_RATIO : subH) : 0;
       const gap = m.t && m.s ? T * GAP_RATIO : 0;
@@ -220,5 +261,5 @@
     return `${Math.abs(lat).toFixed(4)}° ${lat >= 0 ? 'N' : 'S'} · ${Math.abs(lng).toFixed(4)}° ${lng >= 0 ? 'E' : 'W'}`;
   }
 
-  root.LMText = { FONTS, bands, geometry, formatCoords, getFont, markRings };
+  root.LMText = { FONTS, bands, geometry, plate, formatCoords, getFont, markRings };
 })(typeof window !== 'undefined' ? window : globalThis);

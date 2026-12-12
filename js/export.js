@@ -367,7 +367,7 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 
 <h2>At a glance</h2>
 <table>
-<tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : 'rectangle'}</td></tr>
+<tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : s.shape === 'custom' ? `custom outline${s.outline ? ` (${String(s.outline.label || '').replace(/^• /, '')})` : ''}` : 'rectangle'}</td></tr>
 <tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : s.style === 'topo' ? 'Topographic — each layer is the land above one height' : 'Layered city blocks — streets and water are cut away'}</td></tr>
 ${topoRow(result, s, N)}
 <tr><th>Layers</th><td>${base ? `A 3D-printed base plus ${N - 1} board${N > 2 ? 's' : ''}` : `${N} board${N > 1 ? 's' : ''}`} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>

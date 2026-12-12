@@ -8,12 +8,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..600&family=Manrope:wght@400;500;600;700&display=swap">
-<link rel="preload" as="image" href="img/paris-map.webp" imagesrcset="img/paris-map-1000.webp 1100w, img/paris-map.webp 1758w" imagesizes="(max-width: 860px) 100vw, 70vw">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23d9b07a%22/%3E%3Cpath d=%22M0 5h16M0 11h16M5 0v16M11 0v16%22 stroke=%22%232b2118%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
 <style>
   :root {
-    --navy: #07121d;     /* the page: a dark room */
-    --birch: #e2c48f;    /* the wood */
+    --navy: #07121d;
+    --birch: #e2c48f;
     --birch-deep: #b98f57;
     --ink: #f3ede2;
     --ink-2: #c9bfae;
@@ -24,57 +23,53 @@
   }
   * { box-sizing: border-box; }
   html { background: var(--navy); }
-  body { margin: 0; color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; overflow-x: clip;
-    /* a warm pool of light on a dark table, where the finished map sits */
-    background:
-      radial-gradient(52vw 40vw at 68% 46vh, rgba(226,196,143,.13), rgba(226,196,143,0) 70%),
-      radial-gradient(110vw 90vh at 70% 30vh, #10243a 0%, var(--navy) 72%) no-repeat; }
+  body { margin: 0; background: var(--navy); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.55; -webkit-font-smoothing: antialiased; overflow-x: clip; }
   a { color: inherit; }
   a:focus-visible { outline: 2px solid var(--birch); outline-offset: 3px; border-radius: 4px; }
 
-  .top { display: flex; align-items: center; justify-content: space-between; padding: 22px var(--pad); position: relative; z-index: 2; }
+  /* the header floats over the hero photograph */
+  .top { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; padding: 22px var(--pad); }
   .brand { display: flex; align-items: center; gap: 11px; font-family: var(--display); font-size: 24px; letter-spacing: -.02em; text-decoration: none; }
   .brand svg { width: 28px; height: 24px; }
   .top a.open { font-weight: 600; font-size: 15px; text-decoration: none; padding: 8px 2px; border-bottom: 1px solid rgba(226,196,143,.5); }
   .top a.open:hover { border-color: var(--birch); color: var(--birch); }
 
-  /* first screen: the finished piece, large, with one line about it */
-  .hero { min-height: calc(100vh - 80px); display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); align-items: center; padding: 0 var(--pad) 6vh; gap: 1vw; }
-  .hero { overflow-x: clip; }
-  .copy { position: relative; z-index: 1; }
-  h1 { font-family: var(--display); font-weight: 330; font-variation-settings: "opsz" 144; font-size: clamp(44px, 5.4vw, 92px); line-height: .97; letter-spacing: -.038em; margin: 0 0 28px; max-width: 10ch; text-wrap: balance; }
-  .lede { font-size: clamp(17px, 1.5vw, 20px); color: var(--ink-2); max-width: 30em; margin: 0 0 36px; }
-  .actions { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-  .assure { margin: 16px 0 0; font-size: 14px; color: var(--ink-2); max-width: 30em; }
-  .piece { margin: 0; position: relative; }
-  .piece img { display: block; width: 112%; max-width: none; height: auto; margin: 0 0 0 -6%;
-    animation: settle 1.8s cubic-bezier(.2,.7,.2,1) both; }
-  /* one moment on load: the map is set down on the table */
-  @keyframes settle { from { transform: translateY(-34px) scale(1.015); opacity: 0; } to { transform: none; opacity: 1; } }
-  .piece figcaption { margin: 18px 0 0 6%; font-size: 13px; letter-spacing: .01em; color: var(--ink-2); }
-  .piece figcaption b { color: var(--birch); font-weight: 600; }
+  /* hero: a film per city, starting among the streets and pulling back to the whole piece */
+  .hero { position: relative; height: 92vh; height: 92svh; min-height: 520px; max-height: 1100px; overflow: hidden; background: var(--navy); }
+  /* films overlap as they change: the old piece eases back while the next city drifts in */
+  .film { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.05);
+    transition: opacity 2.2s cubic-bezier(.4,0,.2,1), transform 3.2s cubic-bezier(.2,.6,.2,1); }
+  .film.on { opacity: 1; transform: none; }
+  .film.out { opacity: 0; transform: scale(.97); }
+  .hero::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(7,18,29,.75) 0%, rgba(7,18,29,0) 18%, rgba(7,18,29,0) 80%, var(--navy) 100%); }
+  /* what is showing: one quiet line, and a thin progress mark per film */
+  .now { position: absolute; z-index: 1; left: 0; right: 0; bottom: clamp(20px, 4vh, 36px); display: flex; flex-direction: column; align-items: center; gap: 12px; pointer-events: none; }
+  .now p { margin: 0; font-size: 13px; letter-spacing: .02em; color: rgba(243,237,226,.78); transition: opacity .6s; }
+  .now p.fade { opacity: 0; }
+  .marks { display: flex; gap: 8px; pointer-events: auto; }
+  .marks button { all: unset; cursor: pointer; width: 34px; height: 14px; position: relative; }
+  .marks button::before, .marks button::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; border-radius: 2px; }
+  .marks button::before { background: rgba(243,237,226,.22); }
+  .marks button::after { background: var(--birch); transform: scaleX(var(--p, 0)); transform-origin: left; }
+  .marks button:focus-visible { outline: 2px solid var(--birch); outline-offset: 2px; border-radius: 3px; }
 
-  .btn { display: inline-flex; align-items: center; height: 50px; padding: 0 26px; border-radius: 999px; font-weight: 700; font-size: 16px; text-decoration: none; transition: background .15s, color .15s, border-color .15s; }
+  /* below the film: what it is, and the one decision */
+  .intro { text-align: center; padding: clamp(36px, 6vw, 72px) var(--pad) 0; }
+  .intro h1 { font-family: var(--display); font-weight: 320; font-variation-settings: "opsz" 144; font-size: clamp(40px, 5.4vw, 88px); line-height: 1; letter-spacing: -.035em; margin: 0 auto; max-width: 14ch; text-wrap: balance; }
+
+  .btn { display: inline-flex; align-items: center; height: 50px; padding: 0 28px; border-radius: 999px; font-weight: 700; font-size: 16px; text-decoration: none; transition: background .15s, color .15s, border-color .15s; }
   .btn.wood { background: var(--birch); color: #2a1d10; box-shadow: inset 0 -3px 0 var(--birch-deep); }
   .btn.wood:hover { background: #ecd3a6; }
   .btn.line { border: 1.5px solid var(--birch); color: var(--birch); }
   .btn.line:hover { background: rgba(226,196,143,.12); }
 
-  /* the close-up: what layering actually looks like */
-  .detail { position: relative; margin: 0; }
-  .detail img { display: block; width: 100%; height: clamp(360px, 62vw, 820px); object-fit: cover; object-position: 50% 40%; }
-  .detail::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(180deg, var(--navy) 0%, rgba(7,18,29,0) 18%, rgba(7,18,29,0) 58%, rgba(7,18,29,.92) 100%); }
-  .detail figcaption { position: absolute; z-index: 1; left: var(--pad); right: var(--pad); bottom: clamp(28px, 5vw, 72px); max-width: 34em; }
-  .detail h2 { font-family: var(--display); font-weight: 360; font-variation-settings: "opsz" 96; font-size: clamp(30px, 3.4vw, 52px); line-height: 1.05; letter-spacing: -.03em; margin: 0 0 14px; text-wrap: balance; }
-  .detail p { margin: 0; color: var(--ink-2); font-size: clamp(16px, 1.3vw, 18px); }
 
-  /* two ways to get the map: a choice, so they sit side by side with "or" between */
-  .ways { display: grid; grid-template-columns: 1.25fr auto 1fr; align-items: center; max-width: 1100px; margin: clamp(56px, 8vw, 110px) auto clamp(56px, 8vw, 100px); padding: 0 var(--pad); }
+  /* two ways to get the map: the made-for-you offer leads */
+  .ways { display: grid; grid-template-columns: 1.25fr auto 1fr; align-items: center; max-width: 1100px; margin: clamp(40px, 6vw, 80px) auto clamp(56px, 8vw, 100px); padding: 0 var(--pad); }
   .way { padding: 8px 0; display: flex; flex-direction: column; align-items: flex-start; }
   .way h2 { font-family: var(--display); font-weight: 420; font-size: clamp(26px, 2.4vw, 34px); letter-spacing: -.025em; line-height: 1.1; margin: 0 0 12px; }
   .way p { margin: 0 0 26px; color: var(--ink-2); flex: 1; max-width: 26em; }
-  /* the main offer: a lit panel of birch-tinted light */
   .way.featured { padding: clamp(28px, 3vw, 44px); border-radius: 20px; border: 1px solid rgba(226,196,143,.38);
     background: radial-gradient(120% 90% at 0% 0%, rgba(226,196,143,.14), rgba(226,196,143,.04) 60%), #0b1a28; box-shadow: 0 30px 80px -40px rgba(0,0,0,.8); }
   .way.featured h2 { font-size: clamp(30px, 3vw, 42px); margin-bottom: 20px; }
@@ -88,18 +83,13 @@
   footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px var(--pad); border-top: 1px solid rgba(226,196,143,.12); font-size: 13px; color: var(--ink-2); }
 
   @media (max-width: 860px) {
-    .hero { grid-template-columns: 1fr; min-height: 0; padding-bottom: 40px; }
-    .piece { order: -1; margin: -6px calc(-1 * var(--pad)) 8px; }
-    .piece img { width: 100%; margin: 0; }
-    .piece figcaption { margin: 14px 0 0 var(--pad); }
-    body { background: radial-gradient(130vw 100vw at 50% 22vh, #13283f 0%, var(--navy) 70%) no-repeat; }
+    .hero { height: 84svh; }
     .ways { grid-template-columns: 1fr; }
     .or { flex-direction: row; padding: 26px 0; }
-    .way.featured { margin: 0 calc(-.4 * var(--pad)); }
     .or::before, .or::after { height: 1px; width: auto; }
-    .detail img { height: 92vw; object-position: 46% 40%; }
+    .way.featured { margin: 0 calc(-.4 * var(--pad)); }
   }
-  @media (prefers-reduced-motion: reduce) { .piece img { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .film { transition: opacity .01s; transform: none !important; } }
 </style>
 </head>
 <body>
@@ -113,31 +103,18 @@
 </header>
 
 <main>
-  <section class="hero">
-    <div class="copy">
-      <h1>A map of anywhere, cut in layers of wood.</h1>
-      <p class="lede">Find a place you love: your street, a city you met in, a coastline. mapsrkool turns its streets, parks and water into stacked wooden layers, ready to laser-cut or 3D-print.</p>
-      <div class="actions">
-        <a class="btn wood" href="app.html">Order a finished map</a>
-        <a class="btn line" href="app.html">Make the files yourself</a>
-      </div>
-      <p class="assure">We cut, assemble and ship it. Design it first, see it in 3D, then get a price by email.</p>
+  <section class="hero" aria-label="Example maps: Boston, San Diego, Yosemite and Paris">
+    <video class="film on" muted playsinline preload="auto" aria-hidden="true"></video>
+    <video class="film" muted playsinline preload="auto" aria-hidden="true"></video>
+    <div class="now">
+      <p aria-live="polite"></p>
+      <div class="marks"></div>
     </div>
-    <figure class="piece">
-      <img src="img/paris-map.webp" srcset="img/paris-map-1000.webp 1100w, img/paris-map.webp 1758w" sizes="(max-width: 860px) 100vw, 70vw"
-        alt="A round wooden map of Paris: pale birch streets radiating from the Arc de Triomphe, stacked over cherry and walnut layers, with PARIS engraved on the rim" width="1758" height="1239">
-      <figcaption><b>Paris</b>, 40 cm across, five layers from walnut to birch</figcaption>
-    </figure>
   </section>
 
-  <figure class="detail">
-    <img src="img/paris-detail.webp" srcset="img/paris-detail-1000.webp 1000w, img/paris-detail.webp 2000w" sizes="100vw" loading="lazy"
-      alt="Close-up of the Paris map: twelve avenues meeting at the Arc de Triomphe, each street a raised strip of birch casting a shadow onto the darker layers below" width="2000" height="1133">
-    <figcaption>
-      <h2>Every street stands on its own.</h2>
-      <p>Each layer is a separate sheet, cut by laser and stacked, so the light catches the edges and the city casts real shadows.</p>
-    </figcaption>
-  </figure>
+  <section class="intro">
+    <h1>A map of anywhere, cut in layers of wood.</h1>
+  </section>
 
   <div class="ways">
     <section class="way featured">
@@ -161,5 +138,76 @@
 <footer>
   <span>Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors</span>
 </footer>
+<script>
+// Hero films: each one starts among the streets and pulls back to the whole piece,
+// holds, then the next film starts underneath and the two crossfade.
+// Only the playing film and the next one are loaded.
+(function () {
+  const FILMS = [
+    ['boston', 'Boston: square, birch streets on walnut, cut-out title'],
+    ['sandiego', 'San Diego: birch streets on a 3D-printed base, buildings to scale'],
+    ['yosemite', 'Yosemite Valley: square topographic, walnut up to birch, woodburned title'],
+    ['paris', 'Paris: round, birch on navy, raised buildings, cut-out title'],
+  ];
+  const HOLD = 300; // ms on the finished piece before the next film begins
+  const hero = document.querySelector('.hero');
+  const films = [...hero.querySelectorAll('.film')];
+  const caption = hero.querySelector('.now p');
+  const marksBox = hero.querySelector('.marks');
+  const tall = matchMedia('(max-aspect-ratio: 4/5)');
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const src = (k, end) => `video/${k}-${tall.matches ? 'tall' : 'wide'}${end ? '-end.webp' : ''}`;
+  const marks = FILMS.map(([k, text], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.setAttribute('aria-label', 'Show ' + text);
+    b.addEventListener('click', () => show(i));
+    marksBox.appendChild(b); return b;
+  });
+  let cur = -1, front = 0, timer = 0, raf = 0, prep = 0;
+  function load(v, i) {
+    const k = FILMS[i][0];
+    v.dataset.i = i;
+    if (still.matches) { v.removeAttribute('src'); v.poster = src(k, true); return; }
+    v.poster = src(k) + '.webp';
+    v.src = src(k) + '.mp4'; v.load();
+  }
+  function progress() {
+    const v = films[front];
+    if (v.duration) marks[cur].style.setProperty('--p', Math.min(1, v.currentTime / v.duration));
+    raf = requestAnimationFrame(progress);
+  }
+  function show(i) {
+    if (i === cur) return;
+    clearTimeout(timer); clearTimeout(prep); cancelAnimationFrame(raf);
+    const old = films[front], next = films[1 - front];
+    if (+next.dataset.i !== i || (!still.matches && !next.getAttribute('src'))) load(next, i);
+    if (!still.matches) { next.currentTime = 0; const p = next.play(); if (p) p.catch(() => {}); }
+    // crossfade: the old film eases back and out while the new one drifts in
+    old.classList.remove('on'); if (cur >= 0) old.classList.add('out');
+    next.classList.remove('out'); next.classList.add('on');
+    setTimeout(() => { if (!old.classList.contains('on')) { old.classList.remove('out'); old.pause(); } }, 2400);
+    front = 1 - front; cur = i;
+    caption.classList.add('fade');
+    setTimeout(() => { caption.textContent = FILMS[i][1]; caption.classList.remove('fade'); }, cur >= 0 ? 450 : 0);
+    marks.forEach((b, j) => { b.setAttribute('aria-current', j === i ? 'true' : 'false'); b.style.setProperty('--p', j < i || (j === i && still.matches) ? 1 : 0); });
+    if (still.matches) { timer = setTimeout(() => show((i + 1) % FILMS.length), 5000); return; }
+    progress();
+    // get the following film ready in the hidden player once the crossfade is done
+    prep = setTimeout(() => load(films[1 - front], (i + 1) % FILMS.length), 2600);
+  }
+  films.forEach((v) => v.addEventListener('ended', () => {
+    if (v !== films[front]) return;
+    cancelAnimationFrame(raf); marks[cur].style.setProperty('--p', 1);
+    timer = setTimeout(() => show((cur + 1) % FILMS.length), HOLD);
+  }));
+  // pause when the hero is off screen, resume when it returns
+  new IntersectionObserver(([e]) => {
+    const v = films[front]; if (still.matches || !v.getAttribute('src')) return;
+    if (e.isIntersecting) { if (v.paused && !v.ended) v.play().catch(() => {}); } else v.pause();
+  }).observe(hero);
+  tall.addEventListener('change', () => { const i = cur < 0 ? 0 : cur; films.forEach((v) => { v.removeAttribute('src'); v.dataset.i = ''; }); cur = -1; show(i); });
+  load(films[1], 0); films[0].classList.remove('on'); front = 0; show(0);
+})();
+</script>
 </body>
 </html>

@@ -67,6 +67,13 @@
         <button type="button" data-v="rect" class="on">▭ Rectangle</button>
         <button type="button" data-v="circle">◯ Circle</button>
         <button type="button" data-v="hex">⬡ Hexagon</button>
+        <button type="button" data-v="custom">✦ Custom</button>
+      </div>
+      <div class="icon-search outline-search" id="outlineBox" hidden>
+        <p class="hint small" id="outlineNow"></p>
+        <input type="search" id="outlineQuery" placeholder="Search a shape — e.g. heart, anchor, leaf, star" aria-label="Search a shape for the outline" autocomplete="off">
+        <div id="outlineResults" class="icon-results"></div>
+        <p class="hint small" id="outlineNote"></p>
       </div>
       <div class="row2">
         <label class="field">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>

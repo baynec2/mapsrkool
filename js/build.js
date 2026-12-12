@@ -53,8 +53,32 @@
     return { water: 1, parks: n - 1, roads_major: 2, roads_minor: 3, roads_service: 3, paths: n - 1, rail: 2, buildings: 'engrave' };
   }
 
+  /** Width and height of a custom outline's shape (any units), from its rings. */
+  function outlineAspect(o) {
+    if (!o || !o.rings || !o.rings.length) return [1, 1];
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const r of o.rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    return [x1 - x0, y1 - y0, x0, y0];
+  }
+  /**
+   * A custom outline (rings from the icon library, y up) fitted inside W × H and centred.
+   * The map has to be one piece, so only the largest part is kept, without its holes.
+   */
+  function customFrame(s) {
+    const { W, H } = s;
+    const [bw, bh, x0, y0] = outlineAspect(s.outline);
+    if (!(bw > 0 && bh > 0) || !s.outline || !s.outline.rings || !s.outline.rings.length) return G.rect(0, 0, W, H);
+    const k = Math.min(W / bw, H / bh), ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
+    const paths = s.outline.rings.map((r) => G.toC(r.map(([x, y]) => [ox + (x - x0) * k, oy + (y - y0) * k])));
+    const parts = G.components(G.unionEvenOdd(paths)).sort((a, b) => b.area - a.area);
+    return parts.length ? G.union([parts[0].outer]) : G.rect(0, 0, W, H);
+  }
+  /** The custom outline as plain rings in mm (y up), for drawing it on the map. */
+  const outlineRings = (s) => customFrame(s).map(G.fromC);
+
   function makeFrame(s) {
     const { W, H } = s;
+    if (s.shape === 'custom') return customFrame(s);
     if (s.shape === 'circle') return G.circle(W / 2, H / 2, Math.min(W, H) / 2);
     if (s.shape === 'hex') return G.hexagon(W / 2, H / 2, W, H);
     return G.rect(0, 0, W, H);
@@ -118,6 +142,13 @@
       const base = b > 0 ? G.offset(frame, -b, 'miter') : frame;
       if (bd.top <= b && bd.bottom <= b) return base;
       return G.intersect(base, G.rect(0, bd.bottom, s.W, s.H - bd.top));
+    }
+    if (s.shape === 'custom') { // even border inside the outline; the title sits on its own solid plate
+      const b = Math.max(0, s.border || 0);
+      const plate = root.LMText && root.LMText.plate ? root.LMText.plate(s, frame) : [];
+      if (b <= 0 && !plate.length) return frame;
+      const base = b > 0 ? G.offset(frame, -b) : frame;
+      return plate.length ? G.difference(base, plate) : base;
     }
     return bd.uniform > 0 ? G.offset(frame, -bd.uniform, 'miter') : frame;
   }
@@ -499,5 +530,5 @@
     return board.filter((p) => G.CL.Clipper.Area(p) > 0).length;
   }
 
-  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame, categoryGeometry };
+  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame, categoryGeometry, outlineAspect, outlineRings };
 })(typeof window !== 'undefined' ? window : globalThis);
