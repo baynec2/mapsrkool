@@ -1194,16 +1194,61 @@
       setStatus('Settings changed. Press the button to download what is missing and rebuild.');
     }
   }
-  const setStatus = (msg, err) => { const s = $('status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); };
+  const setStatus = (msg, err) => { const s = $('status'); s.textContent = msg || ''; s.classList.toggle('err', !!err); if (busy && msg && !err) progress(msg); };
   const nextFrame = () => new Promise((r) => setTimeout(r, 16));
+  // wait until the browser has actually painted, so a step shows before a long piece of work starts
+  const painted = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
-  let busy = false;
+  // ---- progress while building: a card over the map and a bar under the button ----
+  // each step moves the bar to (at least) its share of the way; "3/12" or "layer 2 of 4" fills within a step
+  const STEPS = [
+    [/^Loading saved/, 10, 20], [/retrying/, 8, 8], [/^Downloading map data|^Downloading .* for this area/, 8, 30],
+    [/NOAA|sea-floor/, 32, 38], [/^Downloading elevation/, 38, 55], [/lake depths/, 55, 58],
+    [/^Reading map data/, 60, 62], [/^Shaping|^Working out|^Contouring/, 64, 72],
+    [/^Cutting layers/, 72, 76], [/^Preparing layer/, 76, 92], [/printed base|^Building the print/, 88, 92],
+    [/^Drawing the preview/, 94, 98],
+  ];
+  let pct = 0, cap = 5, busyT0 = 0, creep = null;
+  const paintBar = () => { $('busyFill').style.width = $('genBar').firstElementChild.style.width = pct + '%'; };
+  function progress(msg, force) {
+    let to = force;
+    if (to == null) {
+      const step = STEPS.find(([re]) => re.test(msg));
+      if (!step) return;
+      cap = step[2];
+      const m = /(\d+)\s*(?:\/|of)\s*(\d+)/.exec(msg);
+      to = step[1] + (m ? (step[2] - step[1]) * Math.min(1, +m[1] / +m[2]) : 0);
+    }
+    pct = Math.max(pct, to);
+    $('busyStep').textContent = msg.replace(/\s*\(.*\)\s*/, '').replace(/ from \S+?…$/, '…');
+    paintBar();
+  }
+  // during a long step (a slow download) the bar keeps edging towards the end of that step, and the time shows
+  function tick() {
+    if (pct < cap - 0.5) { pct += (cap - pct) * 0.04; paintBar(); }
+    const secs = Math.round((performance.now() - busyT0) / 1000);
+    if (secs >= 8) $('busyHint').textContent = `${secs} s so far. The free map servers are sometimes slow; it will get there.`;
+  }
+  function busyUI(on) {
+    clearInterval(creep);
+    if (on) {
+      pct = 0; cap = 8; busyT0 = performance.now();
+      progress('Getting started…', 3); $('busyHint').textContent = 'Big areas can take a minute.';
+      creep = setInterval(tick, 500);
+    }
+    $('busy').hidden = $('genBar').hidden = !on;
+    $('genBtn').textContent = on ? 'Building…' : 'Build preview';
+    $('genBtn').setAttribute('aria-busy', on ? 'true' : 'false');
+  }
+
+  var busy = false; // var: setStatus reads it and may run first
   async function run(allowFetch) {
     if (busy) return;
     busy = true;
     $('genBtn').disabled = true;
     try {
       if (needsFetch() && !allowFetch) return;
+      busyUI(true);
       // the frame is measured on the map; re-measure if the proportions changed while it was hidden
       if (!lastBBox || Math.abs(lastBBox.wh - st.W / st.H) > 1e-6 || (needsFetch() && !raw)) {
         if (!$('mapWrap').classList.contains('on')) { showTab('map'); await nextFrame(); }
@@ -1268,10 +1313,11 @@
         await lakeDepths(data, allowFetch);
       }
       s.icons = st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return markOut(ic, x, y); });
+      setStatus('Cutting layers…'); $('busyHint').textContent = 'The screen may pause while the layers are cut.'; await painted();
       const t0 = performance.now();
       result = LMBuild.buildLayers(data, s, setStatus);
       built = s;
-      setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
+      setStatus('Drawing the preview…'); await painted();
       showStats();
       renderDepthOpts();
       renderTopoOpts();
@@ -1281,11 +1327,13 @@
       if (previewMode !== 'stack' && previewMode > result.layers.length) previewMode = 'stack';
       renderPreview();
       showTab('preview');
+      setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
     } catch (err) {
       console.error(err);
       setStatus(err.message || String(err), true);
     } finally {
       busy = false;
+      busyUI(false);
       $('genBtn').disabled = false;
       markStale();
     }
@@ -1317,16 +1365,18 @@
       grid = raw.pgrid;
     }
     s.icons = st.print.on.icons ? st.icons.map((ic) => { const [x, y] = proj(ic.lng, ic.lat); return markOut(ic, x, y); }) : [];
+    setStatus('Building the print…'); $('busyHint').textContent = 'The screen may pause while the model is built.'; await painted();
     const t0 = performance.now();
     result = LMPrint.buildPrint(data, s, grid, setStatus);
     result.kind = 'print';
     built = s;
-    setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
+    setStatus('Drawing the preview…'); await painted();
     showStats();
     $('dlBtn').disabled = false; $('orderBtn').disabled = false;
     $('previewTab').disabled = false;
     renderPreview();
     showTab('preview');
+    setStatus(`Preview ready (${((performance.now() - t0) / 1000).toFixed(1)} s).`);
   }
   const PRINT_ROWS = [
     { key: 'base', label: 'Base & terrain' },

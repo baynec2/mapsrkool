@@ -335,6 +335,7 @@
     <section class="go">
       <h2><span class="num">4</span>Make the files</h2>
       <button type="button" id="genBtn" class="primary">Build preview</button>
+      <div id="genBar" class="gen-bar" hidden><i></i></div>
       <div id="status" class="status" aria-live="polite"></div>
       <div id="stats" class="stats" hidden></div>
       <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
@@ -404,6 +405,15 @@
         </div>
       </div>
       <div class="legend" id="legend"></div>
+    </div>
+    <div id="busy" class="busy" hidden role="status" aria-live="polite">
+      <div class="busy-card">
+        <div class="busy-mark" aria-hidden="true"><svg viewBox="0 0 26 22"><path class="l3" d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path class="l2" d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path class="l1" d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/></svg></div>
+        <b id="busyTitle">Building your map</b>
+        <span id="busyStep">Getting started…</span>
+        <div class="busy-bar"><i id="busyFill"></i></div>
+        <small id="busyHint">Big areas can take a minute.</small>
+      </div>
     </div>
   </main>
 </div>
