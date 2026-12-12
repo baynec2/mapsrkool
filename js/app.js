@@ -69,7 +69,7 @@
   const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
   /** Is this OSM category used by the current mode? */
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
-  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } };
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } scheduleQuote(); };
 
   let raw = null;        // downloaded data: { id, json, bbox (covers the frame + margin), cats: Set, elev }
   const bedFailed = new Set(); // areas NOAA couldn't serve this session: use the terrain tiles instead
@@ -324,8 +324,10 @@
     const fits = (st.W <= bw && st.H <= bh);
     const fitsRot = (st.W <= bh && st.H <= bw);
     const el = $('sizeWarn');
-    if (!fits && !fitsRot) { el.hidden = false; el.textContent = `This size is bigger than the selected laser bed (${(bw / 25.4).toFixed(0)}×${(bh / 25.4).toFixed(0)} in). Choose a smaller size or a bigger machine.`; }
-    else if (!fits) { el.hidden = false; el.textContent = 'Tip: this fits the bed only when rotated 90° — rotate it in the Epilog software after importing.'; }
+    const opt = $('bed').selectedOptions[0];
+    const bedName = opt ? `${opt.parentElement.label ? opt.parentElement.label.replace(/ \(.*\)$/, '') + ' ' : ''}${opt.text}` : `${bw}×${bh} mm`;
+    if (!fits && !fitsRot) { el.hidden = false; el.textContent = `This size is bigger than the selected laser's bed: ${bedName}. Choose a smaller size or a bigger machine.`; }
+    else if (!fits) { el.hidden = false; el.textContent = 'Tip: this fits the bed only when rotated 90°. Rotate it in your laser software after importing.'; }
     else el.hidden = true;
   }
   $('preset').addEventListener('change', () => {
@@ -1680,12 +1682,94 @@
       return c.toDataURL('image/png');
     } catch (e) { console.warn('no preview picture', e); return null; }
   }
+  // ---------------- live quote ----------------
+  // The price comes from the server (/api/quote, current rates); offline it falls back to the
+  // default rates in pricing.js and is marked as an estimate. The server prices orders again.
+  var quoteTimer = null, quoteSeq = 0, lastQuote = null;
+  function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
+  function quoteSettings() {
+    if (st.mode === 'print') return { kind: 'print', W: st.W, H: st.H, print: st.print, label: resolvedLabel(cur && cur.center), icons: st.print.on.icons ? st.icons : [] };
+    return Object.assign(settingsForBuild(), { icons: st.icons });
+  }
+  async function refreshQuote() {
+    const seq = ++quoteSeq;
+    let q;
+    try {
+      const s = quoteSettings();
+      try {
+        const r = await fetch('/api/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: s }) });
+        if (!r.ok) throw new Error(String(r.status));
+        q = await r.json();
+      } catch (e) { q = Object.assign(LMPrice.quote(s), { payments: false, offline: true }); }
+    } catch (e) { console.warn('quote failed', e); return; }
+    if (seq !== quoteSeq) return;
+    lastQuote = q;
+    renderQuote();
+  }
+  const fmt = (v) => LMPrice.fmt(v);
+  function quoteTable(q) {
+    return `<table class="q-table">${q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td>${fmt(l.amount)}</td></tr>`).join('')}
+<tr><td>Packing and shipping (US)</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
+  }
+  // the price bar stays pinned to the bottom of the options panel, so every change shows its price
+  var shownTotal = null, flashTimer = null, quoteInView = false;
+  function renderPriceBar(q) {
+    const bar = $('priceBar');
+    if (!q) { bar.hidden = true; return; }
+    const closed = !q.ok || q.accepting === false;
+    bar.classList.toggle('closed', closed);
+    $('pbTotal').textContent = !q.ok ? 'Get in touch' : q.accepting === false ? 'Not taking orders' : fmt(q.total);
+    $('pbSub').textContent = !q.ok ? 'too big to order online' : q.accepting === false ? 'right now' : `${fmt(q.made)} + ${fmt(q.shipping)} US shipping${q.offline ? ' · estimate' : ''}`;
+    const d = $('pbDelta');
+    if (q.ok && shownTotal != null && q.total !== shownTotal) {
+      const diff = q.total - shownTotal;
+      d.textContent = `${diff > 0 ? '+' : '−'}${fmt(Math.abs(diff))}`;
+      d.className = 'pb-delta ' + (diff > 0 ? 'up' : 'down');
+      bar.classList.add('flash');
+      clearTimeout(flashTimer);
+      flashTimer = setTimeout(() => { d.className = 'pb-delta'; bar.classList.remove('flash'); }, 2600);
+    }
+    if (q.ok) shownTotal = q.total;
+    bar.hidden = quoteInView;
+  }
+  $('priceBar').addEventListener('click', () => {
+    const el = $('quote'), det = el.querySelector('details');
+    if (det) det.open = true;
+    el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  });
+  // hide the bar while the full quote box itself is on screen
+  new IntersectionObserver((es) => { quoteInView = es[0].isIntersecting && !$('quote').hidden; if (lastQuote) $('priceBar').hidden = quoteInView; }, { threshold: 0.6 }).observe($('quote'));
+
+  function renderQuote() {
+    const q = lastQuote, el = $('quote');
+    renderPriceBar(q);
+    if (!q) { el.hidden = true; return; }
+    el.hidden = false;
+    if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; return; }
+    const closed = q.accepting === false;
+    const open = el.querySelector('details') && el.querySelector('details').open;
+    el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
+<p class="q-sub">${fmt(q.made)} + ${fmt(q.shipping)} US shipping · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>
+<details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
+    $('orderBtn').textContent = closed ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
+  }
+
   const ORDER_LIMIT = 4.2e6; // Vercel functions take at most 4.5 MB per request
-  $('orderBtn').addEventListener('click', () => {
+  const paying = () => !!(lastQuote && lastQuote.payments);
+  $('orderBtn').addEventListener('click', async () => {
     if (!result) return;
+    await refreshQuote();
     $('orderSum').textContent = designSummary({ place: place || 'Your map', areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}` });
+    const q = lastQuote;
+    $('orderQuote').innerHTML = q && q.ok ? quoteTable(q) : q ? `<p class="q-note">${esc(q.reason)}</p>` : '';
+    const days = (q && q.confirmDays) || 2, closed = !!(q && q.accepting === false);
+    $('orderIntro').textContent = closed ? q.reason : paying()
+      ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${days} days.`
+      : 'We’ll make the map you’ve designed and email you how to pay. Your design is sent with your order.';
+    $('orderAddr').hidden = paying();
+    $('orderSend').textContent = paying() && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
     $('orderStatus').textContent = ''; $('orderStatus').classList.remove('err');
-    $('orderSend').disabled = false;
+    $('orderSend').disabled = !!(q && (!q.ok || closed));
     $('orderDlg').showModal();
   });
   $('orderCancel').addEventListener('click', () => $('orderDlg').close());
@@ -1695,7 +1779,7 @@
     const v = (n) => f.elements[n].value.trim();
     if (!v('name')) return say('Please give your name.', true);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) return say('Please give a valid email address.', true);
-    if (!v('address')) return say('Please give a shipping address.', true);
+    if (!paying() && !v('address')) return say('Please give a shipping address.', true);
     $('orderSend').disabled = true;
     try {
       say('Packing up your design…');
@@ -1720,7 +1804,8 @@
       let out = {};
       try { out = await r.json(); } catch (err) { /* not JSON */ }
       if (!r.ok) throw new Error(out.error || (r.status === 404 || r.status === 501 ? 'Ordering only works on the live site.' : `The order couldn’t be sent (${r.status}).`));
-      say(`Thanks, ${v('name').split(' ')[0]}! Your order is on its way. We'll email you at ${v('email')}.`);
+      if (out.url) { say('Taking you to payment…'); window.location.href = out.url; return; }
+      say(`Thanks, ${v('name').split(' ')[0]}! Your order ${out.ref || ''} is on its way. We'll email you at ${v('email')} with how to pay.`);
       $('orderSend').textContent = 'Sent';
       setTimeout(() => { $('orderDlg').close(); $('orderSend').textContent = 'Send order'; f.reset(); }, 4000);
     } catch (err) {
@@ -1729,6 +1814,26 @@
       $('orderSend').disabled = false;
     }
   });
+
+  // back from Stripe Checkout
+  {
+    const qs = new URLSearchParams(location.search), n = $('notice');
+    const paid = qs.get('paid'), cancelled = qs.get('order') === 'cancelled';
+    if (paid) {
+      const days = Math.max(1, Math.min(6, parseInt(qs.get('days'), 10) || 2));
+      $('thanksRef').textContent = paid.replace(/[^\w-]/g, '');
+      $('thanksDays').textContent = `${days} day${days === 1 ? '' : 's'}`;
+      $('thanksDlg').showModal();
+      history.replaceState(null, '', location.pathname);
+    } else if (cancelled) {
+      n.innerHTML = 'Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.';
+      n.insertAdjacentHTML('beforeend', ' <button type="button" class="link">Dismiss</button>');
+      n.querySelector('button').onclick = () => { n.hidden = true; };
+      n.hidden = false;
+      history.replaceState(null, '', location.pathname);
+    }
+  }
+  scheduleQuote();
 
   // ---------------- init ----------------
   AreaCache.init().then(() => { markStale(); renderCacheNote(); });

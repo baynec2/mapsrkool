@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>mapsrkool admin: prices</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..600&family=Manrope:wght@400;500;600;700&display=swap">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%223%22 fill=%22%23d9b07a%22/%3E%3Cpath d=%22M0 5h16M0 11h16M5 0v16M11 0v16%22 stroke=%22%232b2118%22 stroke-width=%221.4%22/%3E%3C/svg%3E">
+<style>
+  :root {
+    --ground: #07121d; --sheet: #0b1a28; --well: #0f2133; --field: #0a1724;
+    --ink: #f3ede2; --ink-2: #c9bfae; --muted: #968d7f; --rule: #182a3c; --field-line: #24384c;
+    --kerf: #e2c48f; --on-kerf: #2a1d10; --score: #f2b24c; --score-soft: rgba(242,178,76,.16); --ok: #8fd19e; --err: #ff7a6b;
+    --display: "Fraunces", Georgia, serif; --sans: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 15px/1.5 var(--sans); }
+  a { color: var(--kerf); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 28px; border-bottom: 1px solid var(--rule); }
+  header .brand { font-family: var(--display); font-size: 22px; color: var(--ink); text-decoration: none; }
+  header .brand small { font-family: var(--sans); font-size: 13px; color: var(--muted); margin-left: 10px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 28px; }
+  h1 { font-family: var(--display); font-weight: 400; font-size: 34px; margin: 0 0 6px; }
+  .lede { color: var(--ink-2); max-width: 70ch; margin: 0 0 22px; }
+  button { font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid var(--field-line); background: transparent; color: var(--ink); padding: 8px 16px; }
+  button:hover:not(:disabled) { border-color: var(--kerf); }
+  button.primary { background: var(--kerf); color: var(--on-kerf); border-color: var(--kerf); font-weight: 700; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--score); outline-offset: 2px; }
+  input { font: inherit; color: var(--ink); background: var(--field); border: 1px solid var(--field-line); border-radius: 8px; padding: 7px 10px; }
+
+  .signin { max-width: 380px; margin: 10vh auto; padding: 28px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; }
+  .signin h1 { font-size: 26px; }
+  .signin form { display: flex; gap: 8px; margin-top: 14px; }
+  .signin input { flex: 1; }
+  .msg { min-height: 20px; margin: 10px 0 0; font-size: 13.5px; color: var(--ink-2); }
+  .msg.err { color: var(--err); }
+
+  .setup { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 26px; padding: 0; list-style: none; }
+  .setup li { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); }
+  .setup li::before { content: "○ "; color: var(--muted); }
+  .setup li.on { color: var(--ink); }
+  .setup li.on::before { content: "● "; color: var(--ok); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
+  .group { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; margin-bottom: 18px; overflow: hidden; }
+  .group h2 { font-family: var(--display); font-weight: 400; font-size: 20px; margin: 0; padding: 14px 18px; border-bottom: 1px solid var(--rule); }
+  .rate { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 6px 18px; padding: 12px 18px; border-bottom: 1px solid var(--rule); }
+  .rate:last-child { border-bottom: 0; }
+  .rate.changed { background: var(--score-soft); }
+  .rate .name { font-weight: 600; }
+  .rate .note { grid-column: 1; font-size: 12.5px; color: var(--muted); }
+  .rate .val { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .rate .val label { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-2); }
+  .rate .val label .u { min-width: 76px; }
+  .rate input { width: 92px; text-align: right; font-variant-numeric: tabular-nums; }
+  .rate .def { font-size: 12px; color: var(--muted); }
+  .rate .def button { padding: 0 0 0 6px; border: 0; color: var(--kerf); font-size: 12px; text-decoration: underline; }
+
+  aside { position: sticky; top: 20px; }
+  .panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 18px; }
+  .panel h2 { font-family: var(--display); font-weight: 400; font-size: 20px; margin: 0 0 4px; }
+  .panel p { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th { text-align: right; font-weight: 600; color: var(--muted); padding: 4px 0 6px 8px; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  td { text-align: right; padding: 7px 0 7px 8px; border-top: 1px solid var(--rule); vertical-align: top; }
+  td small { display: block; color: var(--muted); font-size: 11.5px; }
+  td.price { color: var(--kerf); font-weight: 700; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .saved { font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+  h1.sec { margin-top: 38px; }
+  .shop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; padding: 16px 18px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; margin-bottom: 14px; }
+  .shop label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
+  .shop input[type=number] { width: 90px; }
+  .shop input[type=text] { width: 320px; max-width: 100%; }
+  .toggle { display: inline-flex; border: 1px solid var(--field-line); border-radius: 999px; padding: 3px; }
+  .toggle button { border: 0; padding: 6px 14px; }
+  .toggle button.on { background: var(--kerf); color: var(--on-kerf); font-weight: 700; }
+  .toggle button.on.paused { background: var(--err); color: #2a0d08; }
+  .counts { font-size: 13.5px; color: var(--ink-2); margin: 6px 0 12px; }
+  .filters { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .filters button { padding: 5px 12px; font-size: 13px; }
+  .filters button.on { border-color: var(--kerf); color: var(--kerf); }
+  .orders { display: grid; gap: 10px; margin-bottom: 8px; }
+  .order { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 18px; padding: 14px 18px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; }
+  .order.waiting { border-color: var(--score); }
+  .order .top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .order .ref { font-weight: 700; }
+  .order .place { font-family: var(--display); font-size: 18px; }
+  .order .amt { color: var(--kerf); font-weight: 700; }
+  .order .meta { font-size: 13px; color: var(--ink-2); }
+  .order .meta span + span::before { content: " · "; color: var(--muted); }
+  .pill { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; }
+  .pill.waiting { color: var(--score); } .pill.accepted { color: var(--kerf); } .pill.shipped { color: var(--ok); } .pill.declined, .pill.expired { color: var(--muted); }
+  .order .btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+  .order .due { font-size: 12.5px; color: var(--score); }
+  .order .due.late { color: var(--err); font-weight: 700; }
+  .empty { padding: 22px; text-align: center; color: var(--muted); background: var(--sheet); border: 1px dashed var(--rule); border-radius: 12px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside { position: static; } .rate { grid-template-columns: 1fr; } .rate .val { grid-row: auto; grid-column: 1; align-items: flex-start; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/">mapsrkool <small>Admin</small></a>
+  <button type="button" id="signout" hidden>Sign out</button>
+</header>
+
+<div class="signin" id="signin">
+  <h1>Prices</h1>
+  <p class="lede">Sign in with the admin password to edit what each part of a map costs.</p>
+  <form id="signinForm">
+    <input type="password" id="pw" autocomplete="current-password" aria-label="Admin password" placeholder="Admin password" required>
+    <button type="submit" class="primary">Sign in</button>
+  </form>
+  <p class="msg" id="signinMsg" aria-live="polite"></p>
+</div>
+
+<main id="admin" hidden>
+  <ul class="setup" id="setup" aria-label="What’s connected"></ul>
+  <h1>Orders</h1>
+  <p class="lede">When someone orders, Stripe holds the amount on their card. Accept to charge it and start making the map; decline to release the hold, and they pay nothing. Stripe releases holds by itself after 7 days, so decide before then.</p>
+  <div class="shop" id="shop">
+    <label>Taking orders
+      <span class="toggle" role="radiogroup" aria-label="Taking orders"><button type="button" data-paused="false">Open</button><button type="button" data-paused="true">Paused</button></span>
+    </label>
+    <label>Most open orders at once <input type="number" id="maxOpen" min="0" step="1"></label>
+    <label>Confirm orders within <span><input type="number" id="confirmDays" min="1" max="6" step="1"> days</span></label>
+    <label>Message when closed (optional) <input type="text" id="pausedNote" maxlength="300" placeholder="e.g. Back taking orders on 6 January."></label>
+    <button type="button" id="shopSave" class="primary" disabled>Save</button>
+  </div>
+  <p class="msg" id="shopMsg" aria-live="polite"></p>
+  <p class="counts" id="counts"></p>
+  <div class="filters" id="filters" role="group" aria-label="Show">
+    <button type="button" data-f="todo" class="on">To do</button><button type="button" data-f="all">All</button>
+  </div>
+  <div class="orders" id="orders"></div>
+  <p class="msg" id="ordersMsg" aria-live="polite"></p>
+
+  <h1 class="sec">Prices</h1>
+  <p class="lede">What each part of a map costs us, and how we price it. Customers see a live price in the map maker, and orders are charged at these rates. The defaults are researched best guesses: change any of them as you learn what real orders cost.</p>
+  <div class="layout">
+    <div id="groups"></div>
+    <aside>
+      <div class="panel">
+        <h2>Sample maps</h2>
+        <p>Prices with your edits, before you save. “Costs us” is what it takes to make, before markup.</p>
+        <table id="samples"></table>
+        <div class="actions">
+          <button type="button" class="primary" id="save" disabled>Save prices</button>
+          <button type="button" id="discard" disabled>Discard edits</button>
+          <button type="button" id="defaults">Use all defaults</button>
+        </div>
+        <p class="msg" id="saveMsg" aria-live="polite"></p>
+        <p class="saved" id="savedAt"></p>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script src="js/pricing.js"></script>
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'mapsrkool.admin';
+  let pw = sessionStorage.getItem(KEY) || '';
+  let server = null;   // last response from /api/rates
+  let edits = {};      // key -> value being edited
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const IN = 25.4;
+  const SAMPLES = [
+    { name: '8 × 8 in, 2 layers', sub: 'birch, street lattice', s: { W: 8 * IN, H: 8 * IN, layers: 2, thickness: 3, materials: ['birch', 'birch'], style: 'lattice', label: { on: true, title: 'x' } } },
+    { name: '12 × 12 in, 3 layers', sub: 'birch on walnut', s: { W: 12 * IN, H: 12 * IN, layers: 3, thickness: 3, materials: ['walnut', 'birch', 'birch'], style: 'lattice', label: { on: true, title: 'x' } } },
+    { name: '16 × 16 in, 5 layers', sub: 'birch on navy, 3 icons', s: { W: 16 * IN, H: 16 * IN, layers: 5, thickness: 3, materials: ['navy', 'birch', 'birch', 'birch', 'birch'], style: 'lattice', label: { on: true, title: 'x' }, icons: [1, 2, 3] } },
+    { name: '19 × 13 in, printed base', sub: 'birch streets, real buildings', s: { W: 480, H: 340, layers: 3, thickness: 3, materials: ['birch', 'birch', 'birch'], style: 'lattice', printBase: { buildings: 'real' }, label: { on: true, title: 'x' } } },
+    { name: '12 × 12 in topographic', sub: '10 layers, walnut to birch', s: { W: 12 * IN, H: 12 * IN, layers: 10, thickness: 3, materials: ['walnut', 'walnut', 'cherry', 'cherry', 'cherry', 'maple', 'maple', 'birch', 'birch', 'birch'], style: 'topo', label: { on: true, title: 'x' } } },
+    { name: '10 × 10 in 3D print', sub: 'terrain, tall buildings', s: { kind: 'print', W: 254, H: 254, print: { terrain: true, bScale: 1.5, printer: '256x256' } } },
+  ];
+
+  async function api(method, body, path) {
+    const r = await fetch(path || '/api/rates', { method, headers: Object.assign({ Authorization: `Bearer ${pw}` }, body ? { 'Content-Type': 'application/json' } : {}), body: body ? JSON.stringify(body) : undefined });
+    let out = {};
+    try { out = await r.json(); } catch (e) { /* not JSON */ }
+    if (!r.ok) throw Object.assign(new Error(out.error || (r.status === 404 ? 'The admin API only runs on the live site (or vercel dev).' : `Error ${r.status}`)), { status: r.status });
+    return out;
+  }
+
+  const current = () => Object.assign({}, server.rates, edits);
+  const changedKeys = () => Object.keys(edits).filter((k) => edits[k] !== server.rates[k]);
+
+  function renderSetup() {
+    const items = [
+      [server.storage, 'Price storage connected', 'Price storage not connected (edits can’t be saved yet)'],
+      [server.payments, 'Stripe payments connected', 'Stripe not connected (orders are emailed without payment)'],
+      [server.webhook, 'Stripe webhook set up', 'Stripe webhook not set up (no new-order emails)'],
+      [server.email, 'Order emails set up', 'Order emails not set up (Resend)'],
+    ];
+    $('setup').innerHTML = items.map(([on, yes, no]) => `<li class="${on ? 'on' : ''}">${esc(on ? yes : no)}</li>`).join('');
+  }
+
+  function renderGroups() {
+    $('groups').innerHTML = LMPrice.RATES.map((g) => `<section class="group"><h2>${esc(g.group)}</h2>${g.items.map((it) => `
+      <div class="rate" data-key="${it.key}">
+        <div class="name">${esc(it.label)}</div>
+        <div class="note">${esc(it.note || '')}</div>
+        <div class="val">
+          <label><input type="number" step="any" min="0" inputmode="decimal" data-key="${it.key}" aria-label="${esc(it.label)}"><span class="u">${esc(it.unit)}</span></label>
+          <span class="def"></span>
+        </div>
+      </div>`).join('')}</section>`).join('');
+    $('groups').querySelectorAll('input').forEach((inp) => inp.addEventListener('input', () => {
+      const k = inp.dataset.key, v = parseFloat(inp.value);
+      if (Number.isFinite(v) && v >= 0) edits[k] = v; else delete edits[k];
+      refresh();
+    }));
+    $('groups').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-reset]');
+      if (!b) return;
+      edits[b.dataset.reset] = server.defaults[b.dataset.reset];
+      fill(); refresh();
+    });
+  }
+
+  function fill() {
+    const R = current();
+    $('groups').querySelectorAll('input').forEach((inp) => { inp.value = R[inp.dataset.key]; });
+  }
+
+  function refresh() {
+    const R = current(), changed = new Set(changedKeys());
+    $('groups').querySelectorAll('.rate').forEach((row) => {
+      const k = row.dataset.key, d = server.defaults[k];
+      row.classList.toggle('changed', changed.has(k));
+      row.querySelector('.def').innerHTML = R[k] === d ? 'default' : `default ${esc(d)}<button type="button" data-reset="${k}">use</button>`;
+    });
+    $('samples').innerHTML = '<tr><th>Map</th><th>Price</th><th>Costs us</th><th>Margin</th></tr>' + SAMPLES.map((x) => {
+      const q = LMPrice.quote(x.s, R);
+      if (!q.ok) return `<tr><td>${esc(x.name)}<small>${esc(q.reason)}</small></td><td></td><td></td><td></td></tr>`;
+      const margin = q.made - q.cost;
+      return `<tr><td>${esc(x.name)}<small>${esc(x.sub)}</small></td><td class="price">${LMPrice.fmt(q.total)}<small>${LMPrice.fmt(q.made)} + ${LMPrice.fmt(q.shipping)}</small></td><td>${LMPrice.fmt(Math.round(q.cost))}</td><td>${LMPrice.fmt(Math.round(margin))}<small>${Math.round((margin / q.made) * 100)}%</small></td></tr>`;
+    }).join('');
+    const n = changed.size;
+    $('save').disabled = !n || !server.storage;
+    $('discard').disabled = !n;
+    $('save').textContent = n ? `Save ${n} change${n === 1 ? '' : 's'}` : 'Save prices';
+    $('saveMsg').classList.remove('err');
+    $('saveMsg').textContent = n && !server.storage ? 'Connect price storage (Vercel Blob) to save edits. You can still try numbers here.' : '';
+  }
+
+  function showSaved() {
+    $('savedAt').textContent = server.updatedAt ? `Last saved ${new Date(server.updatedAt).toLocaleString()}.` : 'Using the default prices (nothing saved yet).';
+  }
+
+  // ---------- orders ----------
+  let book = null, filter = 'todo', shopEdit = null;
+  const STATUS = { waiting: 'Waiting for you', accepted: 'Making it', shipped: 'Shipped', declined: 'Declined', expired: 'Hold expired', unpaid: 'Not paid' };
+  const when = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  async function loadOrders() {
+    $('ordersMsg').classList.remove('err'); $('ordersMsg').textContent = '';
+    try { book = await api('GET', null, '/api/orders'); } catch (e) { $('ordersMsg').classList.add('err'); $('ordersMsg').textContent = e.message; return; }
+    shopEdit = Object.assign({}, book.shop);
+    renderShop(); renderOrders();
+  }
+  function renderShop() {
+    const S = shopEdit, saved = book.shop;
+    $('shop').querySelectorAll('.toggle button').forEach((b) => { const on = String(S.paused) === b.dataset.paused; b.classList.toggle('on', on); b.classList.toggle('paused', on && S.paused); b.setAttribute('aria-pressed', on); });
+    if (document.activeElement !== $('maxOpen')) $('maxOpen').value = S.maxOpen;
+    if (document.activeElement !== $('confirmDays')) $('confirmDays').value = S.confirmDays;
+    if (document.activeElement !== $('pausedNote')) $('pausedNote').value = S.pausedNote;
+    const dirty = ['paused', 'maxOpen', 'confirmDays', 'pausedNote'].some((k) => S[k] !== saved[k]);
+    $('shopSave').disabled = !dirty;
+    const full = S.maxOpen > 0 && book.open >= S.maxOpen;
+    $('counts').textContent = !book.payments ? 'Stripe isn’t connected, so there are no orders to show.'
+      : `${book.orders.filter((o) => o.status === 'waiting').length} waiting for you · ${book.orders.filter((o) => o.status === 'accepted').length} being made · ` +
+        (S.paused ? 'ordering is paused' : S.maxOpen ? `${book.open} of ${S.maxOpen} open places used${full ? ' (full: new orders are turned away)' : ''}` : 'no limit on open orders');
+    $('shopMsg').textContent = S.maxOpen === 0 ? '0 means no limit.' : '';
+  }
+  function renderOrders() {
+    const list = (book.orders || []).filter((o) => filter === 'all' || o.status === 'waiting' || o.status === 'accepted');
+    if (!list.length) { $('orders').innerHTML = `<div class="empty">${filter === 'all' ? 'No orders yet.' : 'Nothing to do. New orders will show up here.'}</div>`; return; }
+    const now = Date.now() / 1000;
+    $('orders').innerHTML = list.map((o) => {
+      const left = o.holdUntil ? Math.floor((o.holdUntil - now) / 86400) : null;
+      const due = o.status === 'waiting' ? `<span class="due${left <= 1 ? ' late' : ''}">${left <= 0 ? 'Hold expires today' : `Hold expires in ${left} day${left === 1 ? '' : 's'}`}</span>` : '';
+      const btns = o.status === 'waiting' ? `${due}<button type="button" data-act="decline" data-id="${o.id}">Decline</button><button type="button" class="primary" data-act="accept" data-id="${o.id}">Accept · $${(o.amount / 100).toFixed(2)}</button>`
+        : o.status === 'accepted' ? `<button type="button" class="primary" data-act="shipped" data-id="${o.id}">Mark shipped</button>` : '';
+      return `<article class="order ${o.status}">
+        <div><div class="top"><span class="place">${esc(o.place || 'Map')}</span><span class="ref">${esc(o.ref)}</span><span class="amt">$${(o.amount / 100).toFixed(2)}</span><span class="pill ${o.status}">${STATUS[o.status] || o.status}</span></div>
+        <div class="meta"><span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>shipped ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}</div>
+        <div class="meta">${o.shipTo ? `Ship to ${esc(o.shipTo)}` : ''}${o.status === 'waiting' ? ' — the design files are in the order email with this order number.' : ''}</div></div>
+        <div class="btns">${btns}</div></article>`;
+    }).join('');
+  }
+  $('filters').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; filter = b.dataset.f; $('filters').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); renderOrders(); });
+  $('shop').querySelectorAll('.toggle button').forEach((b) => b.addEventListener('click', () => { shopEdit.paused = b.dataset.paused === 'true'; renderShop(); }));
+  $('maxOpen').addEventListener('input', () => { shopEdit.maxOpen = Math.max(0, Math.round(+$('maxOpen').value || 0)); renderShop(); });
+  $('confirmDays').addEventListener('input', () => { shopEdit.confirmDays = Math.min(6, Math.max(1, Math.round(+$('confirmDays').value || 2))); renderShop(); });
+  $('pausedNote').addEventListener('input', () => { shopEdit.pausedNote = $('pausedNote').value; renderShop(); });
+  $('shopSave').addEventListener('click', async () => {
+    $('shopSave').disabled = true; $('shopMsg').classList.remove('err'); $('shopMsg').textContent = 'Saving…';
+    try { const r = await api('PUT', { shop: shopEdit }, '/api/orders'); book.shop = r.shop; shopEdit = Object.assign({}, r.shop); renderShop(); $('shopMsg').textContent = 'Saved. The map maker picks this up within a minute.'; }
+    catch (e) { $('shopMsg').classList.add('err'); $('shopMsg').textContent = e.message; renderShop(); }
+  });
+  $('orders').addEventListener('click', async (e) => {
+    const b = e.target.closest('button[data-act]');
+    if (!b) return;
+    const o = book.orders.find((x) => x.id === b.dataset.id), act = b.dataset.act;
+    const body = { action: act, id: b.dataset.id };
+    if (act === 'accept' && !confirm(`Accept order ${o.ref} and charge $${(o.amount / 100).toFixed(2)} to ${o.name || 'the customer'}?`)) return;
+    if (act === 'decline') {
+      const note = prompt(`Decline order ${o.ref}? The hold is released and ${o.name || 'the customer'} is emailed.\n\nAdd a note for them (optional):`, '');
+      if (note === null) return;
+      body.message = note;
+    }
+    if (act === 'shipped') {
+      const t = prompt(`Mark order ${o.ref} as shipped? ${o.name || 'The customer'} is emailed.\n\nTracking number (optional):`, '');
+      if (t === null) return;
+      body.tracking = t;
+    }
+    b.disabled = true; $('ordersMsg').classList.remove('err'); $('ordersMsg').textContent = 'Working…';
+    try {
+      const r = await api('POST', body, '/api/orders');
+      await loadOrders();
+      $('ordersMsg').textContent = `Order ${o.ref}: ${STATUS[r.status] || r.status}.${r.emailed ? ' The customer was emailed.' : ' (The customer email couldn’t be sent; check your Resend setup.)'}`;
+    } catch (err) { b.disabled = false; $('ordersMsg').classList.add('err'); $('ordersMsg').textContent = err.message; }
+  });
+
+  async function open() {
+    server = await api('GET');
+    edits = {};
+    $('signin').hidden = true; $('admin').hidden = false; $('signout').hidden = false;
+    renderSetup(); renderGroups(); fill(); refresh(); showSaved();
+    loadOrders();
+  }
+
+  $('signinForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    pw = $('pw').value;
+    $('signinMsg').classList.remove('err'); $('signinMsg').textContent = 'Signing in…';
+    try {
+      await open();
+      sessionStorage.setItem(KEY, pw);
+    } catch (err) {
+      $('signinMsg').classList.add('err'); $('signinMsg').textContent = err.message;
+    }
+  });
+  $('signout').addEventListener('click', () => { sessionStorage.removeItem(KEY); location.reload(); });
+  $('discard').addEventListener('click', () => { edits = {}; fill(); refresh(); });
+  $('defaults').addEventListener('click', () => { edits = Object.assign({}, server.defaults); fill(); refresh(); });
+  $('save').addEventListener('click', async () => {
+    $('save').disabled = true; $('saveMsg').classList.remove('err'); $('saveMsg').textContent = 'Saving…';
+    try {
+      server = await api('PUT', { rates: current() });
+      edits = {}; fill(); refresh(); showSaved();
+      $('saveMsg').textContent = 'Saved. New quotes and orders use these prices within a minute.';
+    } catch (err) {
+      $('saveMsg').classList.add('err'); $('saveMsg').textContent = err.message; refresh();
+    }
+  });
+  window.addEventListener('beforeunload', (e) => { if (server && changedKeys().length) { e.preventDefault(); e.returnValue = ''; } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && book) loadOrders(); });
+
+  if (pw) open().catch(() => { sessionStorage.removeItem(KEY); pw = ''; });
+})();
+</script>
+</body>
+</html>

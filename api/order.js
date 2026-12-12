@@ -1,18 +1,26 @@
 /*
- * api/order.js — "Order this map": emails the shop owner the customer's details and design.
+ * api/order.js — "Order this map": prices the design, emails the shop owner the customer's
+ * details and design, and (when Stripe is connected) starts a Stripe Checkout to pay for it.
  *
- * Vercel function, no dependencies. Sends through Resend (https://resend.com).
  * Environment variables (set in the Vercel project, never in the code):
- *   RESEND_API_KEY  Resend API key
- *   ORDER_TO        where orders are emailed (your address)
- *   ORDER_FROM      optional sender, default "mapsrkool orders <onboarding@resend.dev>"
- *                   (Resend's test sender can only email the Resend account's own address;
- *                   verify a domain in Resend to send from your own)
+ *   RESEND_API_KEY     Resend API key
+ *   ORDER_TO           where orders are emailed (your address)
+ *   ORDER_FROM         optional sender, default "mapsrkool orders <onboarding@resend.dev>"
+ *                      (Resend's test sender can only email the Resend account's own address;
+ *                      verify a domain in Resend to send from your own)
+ *   STRIPE_SECRET_KEY  optional: with it, checkout holds the amount on the customer's card until
+ *                      you accept the order in /admin (or decline it, releasing the hold);
+ *                      without it, the order is emailed and you send a payment link yourself
  *
  * Request: POST JSON { name, email, address, notes, website (spam trap, must be empty),
- *   design: { place, summary, settings (object) }, preview (PNG data URL), zip (base64), zipName }
+ *   design: { place, summary, settings: { meta, settings } }, preview (PNG data URL), zip (base64), zipName }
+ * Response: { ok, ref, total, url (Stripe Checkout, when payments are on) }
+ *
+ * The price is always worked out here from the design's settings, never taken from the browser.
  */
 'use strict';
+const crypto = require('crypto');
+const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount } = require('./_lib');
 
 const MAX = { name: 120, email: 200, address: 1200, notes: 4000, summary: 4000, place: 200 };
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +33,10 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ error: 'Use POST.' });
   }
   const key = process.env.RESEND_API_KEY, to = process.env.ORDER_TO;
-  if (!key || !to) return res.status(503).json({ error: 'Ordering isn’t set up yet. Please try again later.' });
+  // Preview deployments can take test orders without email (the order still shows in /admin);
+  // in production the email carries the design files, so it's required.
+  const emailOff = !key || !to;
+  if (emailOff && (process.env.VERCEL_ENV === 'production' || !paymentsReady())) return res.status(503).json({ error: 'Ordering isn’t set up yet. Please try again later.' });
 
   let b = req.body;
   if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
@@ -36,9 +47,17 @@ module.exports = async function handler(req, res) {
   const address = str(b.address, MAX.address), notes = str(b.notes, MAX.notes);
   if (!name) return res.status(400).json({ error: 'Please give your name.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please give a valid email address.' });
-  if (!address) return res.status(400).json({ error: 'Please give a shipping address.' });
+  const paying = paymentsReady();
+  if (!address && !paying) return res.status(400).json({ error: 'Please give a shipping address.' });
 
   const d = b.design && typeof b.design === 'object' ? b.design : {};
+  const built = d.settings && typeof d.settings === 'object' ? d.settings.settings : null;
+  const { rates } = await loadRates();
+  const q = LMPrice.quote(built, rates);
+  if (!q.ok) return res.status(400).json({ error: q.reason });
+  const open = await orderStatus();
+  if (!open.accepting) return res.status(409).json({ error: open.reason, closed: true });
+  const ref = 'MK-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const place = str(d.place, MAX.place) || 'Untitled map';
   const summary = str(d.summary, MAX.summary);
   const slug = safeName(b.zipName ? String(b.zipName).replace(/\.zip$/i, '') : place);
@@ -52,18 +71,68 @@ module.exports = async function handler(req, res) {
   const hasZip = typeof b.zip === 'string' && /^[A-Za-z0-9+/=]+$/.test(b.zip);
   if (hasZip) attachments.push({ filename: `${slug}.zip`, content: b.zip });
 
-  const html = `<h2>New map order: ${esc(place)}</h2>
+  const priceRows = q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td align="right">${LMPrice.fmt(l.amount)}</td></tr>`).join('') +
+    `<tr><td>Packing and shipping (US)</td><td align="right">${LMPrice.fmt(q.shipping)}</td></tr>` +
+    `<tr><th align="left">Total</th><th align="right">${LMPrice.fmt(q.total)}</th></tr>` +
+    (q.cost != null ? `<tr><td style="color:#888">Estimated cost to make</td><td align="right" style="color:#888">${LMPrice.fmt(q.cost)}</td></tr>` : '');
+
+  // Stripe Checkout first, so the email can say whether payment is pending
+  let session = null;
+  if (paying) {
+    const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
+    try {
+      session = await stripe().checkout.sessions.create({
+        mode: 'payment',
+        customer_email: email,
+        client_reference_id: ref,
+        line_items: [{
+          quantity: 1,
+          price_data: {
+            currency: 'usd',
+            unit_amount: Math.round(q.made * 100),
+            product_data: { name: `Custom wooden map: ${place}`.slice(0, 250), description: summary.split('\n').slice(2, 4).join(' · ').slice(0, 500) || undefined },
+          },
+        }],
+        shipping_address_collection: { allowed_countries: ['US'] },
+        shipping_options: [{ shipping_rate_data: {
+          type: 'fixed_amount', display_name: 'Packing and shipping (US)',
+          fixed_amount: { amount: Math.round(q.shipping * 100), currency: 'usd' },
+          delivery_estimate: { minimum: { unit: 'business_day', value: q.days[0] + 3 }, maximum: { unit: 'business_day', value: q.days[1] + 7 } },
+        } }],
+        metadata: { order: ref, place: place.slice(0, 400), customer: name.slice(0, 400) },
+        // hold the amount; nothing is charged until the order is accepted in /admin
+        payment_intent_data: { capture_method: 'manual', metadata: { order: ref, place: place.slice(0, 400) }, description: `mapsrkool order ${ref}` },
+        custom_text: { submit: { message: `Your card is only charged once we accept your order, within ${open.confirmDays} days. If we can't take it on, the hold is released and you pay nothing.` } },
+        integration_identifier: 'mapsrkool-order-qhtwzmpd',
+        success_url: `${origin}/app?paid=${ref}&days=${open.confirmDays}`,
+        cancel_url: `${origin}/app?order=cancelled`,
+      });
+    } catch (e) {
+      console.error('stripe checkout failed', e && e.message);
+      return res.status(502).json({ error: 'Payment couldn’t be started right now. Please try again in a few minutes.' });
+    }
+  }
+
+  const html = `<h2>${session ? 'New map order (awaiting payment)' : 'New map order'}: ${esc(place)}</h2>
+<p><b>Order ${ref}</b>${session ? ` · Stripe Checkout ${esc(session.id)}. You'll get a second email once the customer pays; then accept or decline it in /admin.` : ' · Payments aren’t connected: send the customer a payment link for the total below.'}</p>
 <table cellpadding="4" style="border-collapse:collapse">
 <tr><th align="left">Name</th><td>${esc(name)}</td></tr>
 <tr><th align="left">Email</th><td>${esc(email)}</td></tr>
-<tr><th align="left" valign="top">Ship to</th><td style="white-space:pre-wrap">${esc(address)}</td></tr>
+<tr><th align="left" valign="top">Ship to</th><td style="white-space:pre-wrap">${address ? esc(address) : 'Collected at checkout (in the payment email)'}</td></tr>
 ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pre-wrap">${esc(notes)}</td></tr>` : ''}
 </table>
+<h3>Price</h3>
+<table cellpadding="4" style="border-collapse:collapse">${priceRows}</table>
 <h3>Design</h3>
 <pre style="white-space:pre-wrap;font-family:inherit">${esc(summary)}</pre>
 <p>${hasZip ? 'The design files are attached as a ZIP (SVG/3MF; the PDFs and STLs are left out to keep it small: rebuild the full set in mapsrkool if you need them).' : '<b>The design ZIP was too large to attach.</b> The settings file is attached; ask the customer for the ZIP, or rebuild the design in mapsrkool from the same area and settings.'}</p>
 <p>Reply to this email to answer ${esc(name)} directly.</p>`;
 
+  if (emailOff) {
+    console.warn(`order ${ref}: email isn't set up, so no order email was sent (preview test)`);
+    forgetOpenCount();
+    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null });
+  }
   try {
     const r = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -72,7 +141,7 @@ ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pr
         from: process.env.ORDER_FROM || 'mapsrkool orders <onboarding@resend.dev>',
         to: to.split(',').map((x) => x.trim()).filter(Boolean),
         reply_to: email,
-        subject: `Map order: ${place} — ${name}`.slice(0, 200),
+        subject: `${session ? 'Map order (awaiting payment)' : 'Map order'} ${ref}: ${place} — ${name}`.slice(0, 200),
         html,
         attachments,
       }),
@@ -81,7 +150,8 @@ ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pr
       console.error('resend error', r.status, (await r.text()).slice(0, 500));
       return res.status(502).json({ error: 'Your order couldn’t be sent right now. Please try again in a few minutes.' });
     }
-    return res.status(200).json({ ok: true });
+    forgetOpenCount();
+    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null });
   } catch (e) {
     console.error('order failed', e);
     return res.status(502).json({ error: 'Your order couldn’t be sent right now. Please try again in a few minutes.' });

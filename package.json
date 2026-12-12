@@ -1,0 +1,12 @@
+{
+  "name": "mapsrkool",
+  "private": true,
+  "description": "Layered wooden street maps: map maker (static) plus ordering and payment functions.",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0",
+    "stripe": "^23.3.0"
+  }
+}

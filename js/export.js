@@ -395,6 +395,9 @@ ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D mode
 <tr><td><span class="sw" style="background:#f00"></span>Red hairline</td><td><b>Vector</b> — full cut</td><td>Cuts all the way through</td></tr>
 </table>
 
+<h2>On a Bambu Lab, xTool or Glowforge laser</h2>
+<p>Import the files from <code>svg/</code> into Bambu Studio, xTool Creative Space or the Glowforge app, at 100% (don't let it resize the file). Give each colour its own operation, as in the colour key: red lines <b>cut</b>, blue lines <b>score</b> (low power) and black fill <b>engrave</b>. Run them in that order: engrave, then score, then cut. Then put it together as described under <b>Assembly</b> below.</p>
+
 <h2>Cutting it on an Epilog Fusion Pro (Epilog Software Suite)</h2>
 <ol>
 <li>Put the board for <b>layer ${first}</b> on the bed (${s.thickness} mm material). Home/auto-focus as usual.</li>

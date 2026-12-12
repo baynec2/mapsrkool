@@ -1,0 +1,154 @@
+/*
+ * api/_lib.js — shared by the functions (Vercel doesn't serve files starting with "_").
+ *
+ *   loadRates()  the price list: rates saved from the admin page, over the defaults in js/pricing.js
+ *   saveRates()  store edited rates (Vercel Blob, private)
+ *   isAdmin(req) checks the admin password (ADMIN_PASSWORD, set in the Vercel project)
+ *   sendEmail()  one email through Resend
+ *   loadShop() / saveShop()  whether we're taking orders (pause switch, open-order limit)
+ *   orderStatus()  are new orders allowed right now? (counts open orders in Stripe)
+ *
+ * Orders live in Stripe: each paid checkout holds the amount on the customer's card (manual
+ * capture) until the shop accepts (capture) or declines (cancel) it from the admin page.
+ * PaymentIntent metadata carries the order number, and "shipped" once it's sent.
+ */
+'use strict';
+const crypto = require('crypto');
+const LMPrice = require('../js/pricing.js');
+
+const RATES_PATH = 'settings/pricing-rates.json';
+const blobReady = () => !!(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID);
+
+let cache = null, cacheAt = 0;
+/** { rates (merged), saved (what's stored, or null), updatedAt, storage } */
+async function loadRates(fresh) {
+  if (!fresh && cache && Date.now() - cacheAt < 30e3) return cache;
+  let saved = null, updatedAt = null;
+  if (blobReady()) {
+    try {
+      const { get } = require('@vercel/blob');
+      const r = await get(RATES_PATH, { access: 'private', useCache: false });
+      if (r && r.statusCode === 200 && r.stream) {
+        const doc = JSON.parse(await new Response(r.stream).text());
+        saved = doc.rates || null;
+        updatedAt = doc.updatedAt || null;
+      }
+    } catch (e) { console.error('could not read saved rates; using defaults', e && e.message); }
+  }
+  cache = { rates: LMPrice.mergeRates(saved), saved, updatedAt, storage: blobReady() };
+  cacheAt = Date.now();
+  return cache;
+}
+
+async function saveRates(input) {
+  if (!blobReady()) throw Object.assign(new Error('Storage isn’t connected yet, so prices can’t be saved. Connect a Vercel Blob store to the project.'), { status: 503 });
+  const rates = {};
+  for (const k of Object.keys(LMPrice.DEFAULTS)) {
+    const v = Number(input && input[k]);
+    if (!Number.isFinite(v) || v < 0 || v > 1e6) throw Object.assign(new Error(`“${k}” must be a number of 0 or more.`), { status: 400 });
+    rates[k] = v;
+  }
+  const doc = { rates, updatedAt: new Date().toISOString() };
+  const { put } = require('@vercel/blob');
+  await put(RATES_PATH, JSON.stringify(doc, null, 2), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+  cache = null;
+  return loadRates(true);
+}
+
+/** True if the request carries the admin password (Authorization: Bearer <password>). */
+function isAdmin(req) {
+  const want = process.env.ADMIN_PASSWORD;
+  if (!want || want.length < 8) return false;
+  const h = String((req.headers && (req.headers.authorization || req.headers.Authorization)) || '');
+  const got = h.startsWith('Bearer ') ? h.slice(7) : '';
+  const a = crypto.createHash('sha256').update(got).digest(), b = crypto.createHash('sha256').update(want).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+async function sendEmail(msg) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw new Error('RESEND_API_KEY is not set');
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ from: process.env.ORDER_FROM || 'mapsrkool orders <onboarding@resend.dev>' }, msg)),
+  });
+  if (!r.ok) throw new Error(`resend ${r.status}: ${(await r.text()).slice(0, 300)}`);
+}
+const ownerAddresses = () => String(process.env.ORDER_TO || '').split(',').map((x) => x.trim()).filter(Boolean);
+
+const paymentsReady = () => !!process.env.STRIPE_SECRET_KEY;
+let stripeClient = null;
+function stripe() {
+  if (!stripeClient) {
+    const Stripe = require('stripe');
+    stripeClient = new Stripe(process.env.STRIPE_SECRET_KEY);
+  }
+  return stripeClient;
+}
+
+// ---------- shop settings: taking orders or not ----------
+const SHOP_PATH = 'settings/shop.json';
+const SHOP_DEFAULTS = { paused: false, maxOpen: 10, confirmDays: 2, pausedNote: '' };
+let shopCache = null, shopAt = 0;
+async function loadShop(fresh) {
+  if (!fresh && shopCache && Date.now() - shopAt < 30e3) return shopCache;
+  let saved = {};
+  if (blobReady()) {
+    try {
+      const { get } = require('@vercel/blob');
+      const r = await get(SHOP_PATH, { access: 'private', useCache: false });
+      if (r && r.statusCode === 200 && r.stream) saved = JSON.parse(await new Response(r.stream).text()) || {};
+    } catch (e) { console.error('could not read shop settings; using defaults', e && e.message); }
+  }
+  shopCache = cleanShop(Object.assign({}, SHOP_DEFAULTS, saved));
+  shopAt = Date.now();
+  return shopCache;
+}
+function cleanShop(x) {
+  return {
+    paused: !!x.paused,
+    maxOpen: Math.max(0, Math.min(1000, Math.round(Number(x.maxOpen) || 0))),
+    confirmDays: Math.max(1, Math.min(6, Math.round(Number(x.confirmDays) || 2))),
+    pausedNote: String(x.pausedNote || '').slice(0, 300),
+    updatedAt: x.updatedAt || null,
+  };
+}
+async function saveShop(input) {
+  if (!blobReady()) throw Object.assign(new Error('Storage isn’t connected yet, so this can’t be saved. Connect a Vercel Blob store to the project.'), { status: 503 });
+  const doc = cleanShop(Object.assign({}, SHOP_DEFAULTS, input || {}, { updatedAt: new Date().toISOString() }));
+  const { put } = require('@vercel/blob');
+  await put(SHOP_PATH, JSON.stringify(doc, null, 2), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+  shopCache = null; openCache = null;
+  return loadShop(true);
+}
+
+/** Orders still on our plate: held and waiting for a decision, or accepted and not yet shipped. */
+const isOpen = (pi) => pi && pi.metadata && pi.metadata.order && (pi.status === 'requires_capture' || (pi.status === 'succeeded' && !pi.metadata.shipped));
+let openCache = null, openAt = 0;
+async function openOrderCount() {
+  if (!paymentsReady()) return 0;
+  if (openCache != null && Date.now() - openAt < 60e3) return openCache;
+  const since = Math.floor(Date.now() / 1000) - 120 * 86400;
+  let n = 0;
+  for await (const pi of stripe().paymentIntents.list({ limit: 100, created: { gte: since } })) if (isOpen(pi)) n++;
+  openCache = n; openAt = Date.now();
+  return n;
+}
+/** { accepting, reason, confirmDays } — whether the order button should work right now. */
+async function orderStatus() {
+  const shop = await loadShop();
+  const closed = (why) => ({ accepting: false, reason: shop.pausedNote || why, confirmDays: shop.confirmDays });
+  if (shop.paused) return closed('We’re not taking new orders right now. You can still download the files and make it yourself.');
+  if (shop.maxOpen > 0) {
+    let n = 0;
+    try { n = await openOrderCount(); } catch (e) { console.error('could not count open orders', e && e.message); }
+    if (n >= shop.maxOpen) return closed('We’re fully booked right now. Check back in a few days, or download the files and make it yourself.');
+  }
+  return { accepting: true, reason: '', confirmDays: shop.confirmDays };
+}
+const forgetOpenCount = () => { openCache = null; };
+
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount };

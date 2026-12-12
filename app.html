@@ -25,6 +25,7 @@
 
 <div class="app">
   <aside class="panel">
+    <div id="notice" class="notice" role="status" hidden></div>
     <!-- 1. LOCATION -->
     <section>
       <h2><span class="num">1</span>Find a place</h2>
@@ -82,10 +83,24 @@
         </label>
         <label class="field laser-only">Laser bed
           <select id="bed">
-            <option value="610x305">Fusion Pro 24 (24×12 in)</option>
-            <option value="813x508" selected>Fusion Pro 32 (32×20 in)</option>
-            <option value="914x610">Fusion Pro 36 (36×24 in)</option>
-            <option value="1219x914">Fusion Pro 48 (48×36 in)</option>
+            <optgroup label="Epilog">
+              <option value="610x305">Fusion Pro 24 (24×12 in)</option>
+              <option value="813x508" selected>Fusion Pro 32 (32×20 in)</option>
+              <option value="914x610">Fusion Pro 36 (36×24 in)</option>
+              <option value="1219x914">Fusion Pro 48 (48×36 in)</option>
+            </optgroup>
+            <optgroup label="Bambu Lab (laser module)">
+              <option value="310x260">H2S, 10 W (310×260 mm)</option>
+              <option value="310x270">H2D, 10 W (310×270 mm)</option>
+              <option value="310x250">H2D / H2S, 40 W (310×250 mm)</option>
+            </optgroup>
+            <optgroup label="xTool">
+              <option value="496x319">S1 (496×319 mm)</option>
+              <option value="600x305">P2S (600×305 mm)</option>
+            </optgroup>
+            <optgroup label="Glowforge">
+              <option value="495x279">Pro, Plus, Basic (19.5×11 in)</option>
+            </optgroup>
           </select>
         </label>
       </div>
@@ -323,19 +338,32 @@
       <div id="status" class="status" aria-live="polite"></div>
       <div id="stats" class="stats" hidden></div>
       <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
+      <div id="quote" class="quote" aria-live="polite" hidden></div>
       <button type="button" id="orderBtn" class="order-btn" disabled>Order this map</button>
       <p class="hint small" id="cacheNote" hidden></p>
       <p class="hint small print-only">The ZIP holds a multi-colour <b>3MF</b> (one part per colour), a single-colour STL, separate STLs, and a <b>START HERE</b> sheet for Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.</p>
       <p class="hint small laser-only">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
     </section>
+    <dialog id="thanksDlg" class="thanks-dlg" aria-labelledby="thanksTitle">
+      <div class="thanks-mark" aria-hidden="true"><svg viewBox="0 0 26 22"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/></svg></div>
+      <h2 id="thanksTitle">Thank you, we’ve got your order</h2>
+      <p class="thanks-ref">Order <b id="thanksRef"></b></p>
+      <ol class="thanks-steps">
+        <li><b>We look over your design</b> and confirm your order by email within <span id="thanksDays">2 days</span>.</li>
+        <li><b>Your card has a hold, not a charge.</b> You’re only charged once we accept. If we can’t take it on, the hold is released and you pay nothing.</li>
+        <li><b>We make your map</b> and email you a tracking number when it ships.</li>
+      </ol>
+      <form method="dialog"><button class="primary" autofocus>Back to my map</button></form>
+    </dialog>
     <dialog id="orderDlg" class="order-dlg">
       <form id="orderForm" method="dialog" novalidate>
         <h3>Order this map</h3>
-        <p class="hint small">We'll make the map you've designed and email you a price and how to pay. Your design is sent with your order.</p>
+        <p class="hint small" id="orderIntro">We'll make the map you've designed and ship it to you. Your design is sent with your order.</p>
+        <div class="order-quote" id="orderQuote"></div>
         <div class="order-sum" id="orderSum"></div>
         <label class="field">Your name<input name="name" type="text" autocomplete="name" maxlength="120" required></label>
         <label class="field">Email<input name="email" type="email" autocomplete="email" maxlength="200" required></label>
-        <label class="field">Shipping address<textarea name="address" rows="3" autocomplete="street-address" maxlength="1200" required></textarea></label>
+        <label class="field" id="orderAddr">Shipping address<textarea name="address" rows="3" autocomplete="street-address" maxlength="1200"></textarea></label>
         <label class="field"><span>Notes <small class="opt">(optional)</small></span><textarea name="notes" rows="2" maxlength="4000" placeholder="Wood, finish, a deadline, a gift message…"></textarea></label>
         <label class="hp" aria-hidden="true">Leave this empty<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
         <p class="status" id="orderStatus" aria-live="polite"></p>
@@ -345,6 +373,11 @@
         </div>
       </form>
     </dialog>
+    <button type="button" id="priceBar" class="price-bar" hidden aria-live="polite" aria-label="Price, see the breakdown">
+      <span class="pb-label">We make it for you<small id="pbSub">incl. US shipping</small></span>
+      <span class="pb-delta" id="pbDelta"></span>
+      <b class="pb-total" id="pbTotal"></b>
+    </button>
     <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
   </aside>
 
@@ -393,6 +426,7 @@
 <script src="js/render3d.js"></script>
 <script src="js/print.js"></script>
 <script src="js/printbase.js"></script>
+<script src="js/pricing.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
