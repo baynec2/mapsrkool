@@ -125,7 +125,7 @@
 
 <main>
   <section class="hero" aria-label="Example maps: Boston, San Diego, Yosemite and Paris">
-    <video class="film on" muted playsinline preload="auto" aria-hidden="true"></video>
+    <video class="film on" muted playsinline preload="auto" aria-hidden="true" poster="video/boston-wide-end.webp"></video>
     <video class="film" muted playsinline preload="auto" aria-hidden="true"></video>
     <div class="now">
       <p aria-live="polite"></p>
@@ -184,7 +184,19 @@
   const caption = hero.querySelector('.now p');
   const marksBox = hero.querySelector('.marks');
   const tall = matchMedia('(max-aspect-ratio: 4/5)');
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  // Stills instead of films (end frames, changing every few seconds) when motion is turned down,
+  // when data saver is on, or when the browser refuses to autoplay (e.g. Low Power Mode).
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const saveData = !!(navigator.connection && navigator.connection.saveData);
+  let blocked = false;
+  const still = { get matches() { return reduce.matches || saveData || blocked; } };
+  function refused(e) {
+    if (blocked || !e || e.name !== 'NotAllowedError') return;
+    blocked = true;
+    const i = cur < 0 ? 0 : cur;
+    films.forEach((v) => { v.pause(); v.removeAttribute('src'); v.dataset.i = ''; });
+    cur = -1; show(i);
+  }
   const src = (k, end) => `video/${k}-${tall.matches ? 'tall' : 'wide'}${end ? '-end.webp' : ''}`;
   const marks = FILMS.map(([k, text], i) => {
     const b = document.createElement('button');
@@ -210,7 +222,7 @@
     clearTimeout(timer); clearTimeout(prep); cancelAnimationFrame(raf);
     const old = films[front], next = films[1 - front];
     if (+next.dataset.i !== i || (!still.matches && !next.getAttribute('src'))) load(next, i);
-    if (!still.matches) { next.currentTime = 0; const p = next.play(); if (p) p.catch(() => {}); }
+    if (!still.matches) { next.currentTime = 0; const p = next.play(); if (p) p.catch(refused); }
     // crossfade: the old film eases back and out while the new one drifts in
     old.classList.remove('on'); if (cur >= 0) old.classList.add('out');
     next.classList.remove('out'); next.classList.add('on');
