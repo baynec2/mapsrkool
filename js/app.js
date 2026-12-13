@@ -1493,7 +1493,7 @@
     document.body.classList.toggle('mode-print', m === 'print');
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === m));
     $('tagline').textContent = ordering() ? 'Layered maps of anywhere, made for you' : m === 'print' ? 'Multi-colour 3D-printable city maps' : 'Layered street maps for laser cutting';
-    $('dlBtn').textContent = m === 'print' ? '⬇ Download 3D print files (.zip)' : '⬇ Download laser files (.zip)';
+    $('dlBtn').textContent = m === 'print' ? '⬇ Download 3D print files (.zip), free' : '⬇ Download laser files (.zip), free';
     document.title = m === 'print' ? 'mapsrkool: 3D-printable city maps' : 'mapsrkool — layered wooden street maps for laser cutting';
   }
   document.querySelectorAll('#mode button').forEach((b) => b.addEventListener('click', () => {
