@@ -92,6 +92,24 @@
         <button type="button" data-v="hex">⬡ Hexagon</button>
         <button type="button" data-v="custom">✦ Custom</button>
       </div>
+      <div class="frame-box laser-only" id="frameBox">
+        <div class="row2">
+          <label class="field">Frame
+            <select id="frameStyle">
+              <option value="none">No frame</option>
+              <option value="black">Black shadow box</option>
+              <option value="natural">Natural wood shadow box</option>
+            </select>
+          </label>
+          <label class="field" id="frameFrontField">Front
+            <select id="frameFront">
+              <option value="glass">Acrylic glass</option>
+              <option value="open">Open, no glass</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint small" id="frameMsg"></p>
+      </div>
       <div class="icon-search outline-search" id="outlineBox" hidden>
         <p class="hint small" id="outlineNow"></p>
         <input type="search" id="outlineQuery" placeholder="Search a shape — e.g. heart, anchor, leaf, star" aria-label="Search a shape for the outline" autocomplete="off">

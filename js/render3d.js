@@ -201,8 +201,9 @@
       const top = (model.userData.top || dims.N * dims.t) + (dims.N - 1) * explode;
       controls.target.set(0, top / 2, 0);
     }
+    let frameExtra = 0; // a frame makes the piece about 2 in bigger
     function frameLight() {
-      const R = Math.max(dims.W, dims.H);
+      const R = Math.max(dims.W, dims.H) + frameExtra;
       sun.position.set(-0.55 * R, 1.3 * R, 0.75 * R);
       const sc = sun.shadow.camera;
       sc.left = sc.bottom = -R * 0.8; sc.right = sc.top = R * 0.8;
@@ -211,7 +212,7 @@
       ground.scale.set(R * 6, R * 6, 1);
     }
     function resetView() {
-      const R = Math.max(dims.W, dims.H);
+      const R = Math.max(dims.W, dims.H) + frameExtra;
       const top = dims.N * dims.t;
       controls.target.set(0, top / 2, 0);
       camera.position.set(R * 0.35, R * 1.25, R * 1.2);
@@ -280,6 +281,39 @@
         }
       }
     }
+    /**
+     * A shadow-box frame around the map: fr is LMPrice.chosenFrame(...) or null to take it away.
+     * A face about 1 in wide, walls as deep as the frame holds, a backing where the map
+     * doesn't cover it (a round map), and a faint acrylic front unless it is open.
+     */
+    let frameGroup = null;
+    function setFrame(fr) {
+      if (frameGroup) { holder.remove(frameGroup); disposeGroup(frameGroup); frameGroup = null; }
+      const extra = fr ? 2 * 25.4 + Math.max(0, fr.w * 25.4 - dims.W, fr.h * 25.4 - dims.H) : 0;
+      if (extra !== frameExtra) { frameExtra = extra; frameLight(); resetView(); }
+      if (!fr) return;
+      const W = Math.max(dims.W, fr.w * 25.4), H = Math.max(dims.H, fr.h * 25.4); // the frame's inside
+      const F = 25.4, D = Math.max(fr.depthIn * 25.4, (model && model.userData.top) || dims.N * dims.t) + 4;
+      const black = fr.style === 'black';
+      const g = new THREE.Group();
+      const ring = new THREE.Shape([[-W / 2 - F, -H / 2 - F], [W / 2 + F, -H / 2 - F], [W / 2 + F, H / 2 + F], [-W / 2 - F, H / 2 + F]].map(([x, y]) => new THREE.Vector2(x, y)));
+      ring.holes.push(new THREE.Path([[-W / 2, -H / 2], [-W / 2, H / 2], [W / 2, H / 2], [W / 2, -H / 2]].map(([x, y]) => new THREE.Vector2(x, y))));
+      const faceMat = black
+        ? new THREE.MeshStandardMaterial({ color: '#141416', roughness: 0.55, metalness: 0.05 })
+        : new THREE.MeshStandardMaterial({ color: '#ffffff', map: woodTexture('#c79a63'), roughness: 0.6, metalness: 0 });
+      const sideMat = black ? faceMat : new THREE.MeshStandardMaterial({ color: '#a97b47', roughness: 0.7, metalness: 0 });
+      const walls = new THREE.Mesh(new THREE.ExtrudeGeometry(ring, { depth: D, bevelEnabled: true, bevelThickness: 1.2, bevelSize: 1.2, bevelSegments: 2, curveSegments: 4 }), [faceMat, sideMat]);
+      walls.castShadow = walls.receiveShadow = true; walls.name = 'Frame';
+      g.add(walls);
+      const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ color: black ? '#2a2a2e' : '#e6ddcc', roughness: 1 }));
+      back.position.z = 0.05; back.receiveShadow = true; g.add(back);
+      if (fr.front !== 'open') {
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ color: '#dfe9f2', transparent: true, opacity: 0.1, roughness: 0.05, metalness: 0.3, depthWrite: false }));
+        glass.position.z = D - 3; glass.name = 'Frame front'; g.add(glass);
+      }
+      frameGroup = g;
+      holder.add(g);
+    }
     function loop() {
       if (!running) return;
       controls.update();
@@ -292,6 +326,7 @@
       setParts,
       setPartColor,
       setMaterials,
+      setFrame,
       setExplode(mm) { explode = mm; applyExplode(); },
       resetView, topView,
       setVisible(v) { if (v && !running) { running = true; size(); loop(); } else if (!v) running = false; },

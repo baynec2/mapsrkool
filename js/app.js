@@ -38,6 +38,8 @@
   if (!st.outline || !Array.isArray(st.outline.rings)) st.outline = null; // the custom map outline, from the icon library
   for (const [id, c] of Object.entries(st.customIcons)) LMIcons.addCustom(id, c.label, c.rings);
   st.depth = Object.assign({ method: 'balanced', custom: '', unknown: 'estimate', assumed: '' }, saved.depth || {});
+  // a ready-made shadow-box frame to put the map in (not part of the build: changing it needn't recut anything)
+  st.frame = Object.assign({ style: 'none', front: 'glass' }, saved.frame || {});
   // a logo engraved on the frame: rings traced from the picture, and a small copy of the picture (src) to trace again
   st.logo = Object.assign({ rings: null, src: '', name: '', size: 12, pos: 'bottom-right', invert: false }, saved.logo || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
@@ -725,6 +727,47 @@
   $('labelSize').addEventListener('change', () => { st.label.size = Math.max(2, Math.min(40, +$('labelSize').value || 8)); labelChanged(); });
   $('labelMode').addEventListener('change', () => { st.label.mode = $('labelMode').value; labelChanged(); });
   $('labelUpper').addEventListener('change', () => { st.label.upper = $('labelUpper').checked; labelChanged(); });
+
+  // ---------------- frame ----------------
+  /** The frame as it applies to the current design: LMPrice.chosenFrame, or null. */
+  const currentFrame = () => (st.mode === 'print' ? null : LMPrice.chosenFrame(Object.assign(settingsForBuild(), { frame: st.frame })));
+  function renderFrameUI() {
+    const fit = LMPrice.frameFit(st.mode === 'print' ? { kind: 'print' } : settingsForBuild());
+    $('frameStyle').value = st.frame.style; $('frameFront').value = st.frame.front;
+    for (const o of $('frameStyle').options) if (o.value !== 'none') o.disabled = !fit.ok;
+    $('frameFrontField').hidden = st.frame.style === 'none';
+    let msg = '';
+    if (!fit.ok) msg = st.frame.style !== 'none' ? 'No frame: ' + fit.reason : fit.reason;
+    else if (st.frame.style !== 'none') msg = `Fits a ${fit.w} × ${fit.h} in shadow box (the map is ${fit.needIn.toFixed(2)} in deep).`;
+    else msg = `A ${fit.w} × ${fit.h} in shadow box fits this map.`;
+    $('frameMsg').textContent = msg;
+  }
+  /** Show the frame in whichever preview is open, without rebuilding the map. */
+  function showFrame() {
+    if (!result || result.kind === 'print') return;
+    if (previewMode === '3d' && viewer && viewer.setFrame) viewer.setFrame(currentFrame());
+    else if (previewMode === 'stack') renderPreview();
+  }
+  /** Draw the frame into the assembled-stack picture (mm, y down): a face about 1 in wide, a backing, and a sheen on glass. */
+  function frameSVG(svg, fr, W, H) {
+    const F = 25.4, pad = 6;
+    svg.setAttribute('viewBox', `${-F - pad} ${-F - pad} ${W + 2 * F + 2 * pad} ${H + 2 * F + 2 * pad + 4}`);
+    const black = fr.style === 'black';
+    const face = black ? '#18181a' : '#c49a66', edge = black ? '#000' : '#8a6438', lip = black ? '#2c2c30' : '#a87d4c';
+    const back = black ? '#26262a' : '#e9e1d2';
+    svg.insertAdjacentHTML('afterbegin', `<rect x="0" y="0" width="${W}" height="${H}" fill="${back}"/>`);
+    svg.insertAdjacentHTML('beforeend', `<defs>
+        <linearGradient id="frGrain" x1="0" y1="0" x2="1" y2="0.08"><stop offset="0" stop-color="${face}"/><stop offset=".35" stop-color="${lip}"/><stop offset=".6" stop-color="${face}"/><stop offset="1" stop-color="${lip}"/></linearGradient>
+        <linearGradient id="frSheen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset=".35" stop-color="#fff" stop-opacity=".03"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#fff" stop-opacity=".06"/></linearGradient>
+      </defs>
+      ${fr.front === 'glass' ? `<rect x="0" y="0" width="${W}" height="${H}" fill="url(#frSheen)"/>` : ''}
+      <path fill-rule="evenodd" fill="${black ? face : 'url(#frGrain)'}" stroke="${edge}" stroke-width=".6" d="M${-F} ${-F}H${W + F}V${H + F}H${-F}Z M0 0V${H}H${W}V0Z"/>
+      <path fill="none" stroke="${lip}" stroke-width="2.2" d="M-1.1 -1.1H${W + 1.1}V${H + 1.1}H-1.1Z"/>
+      <path fill="none" stroke="#000" stroke-opacity=".35" stroke-width="3" d="M1.5 ${H - 1.5}V1.5H${W - 1.5}"/>`);
+  }
+  const frameChanged = () => { renderFrameUI(); save(); showFrame(); };
+  $('frameStyle').addEventListener('change', () => { st.frame.style = $('frameStyle').value; frameChanged(); });
+  $('frameFront').addEventListener('change', () => { st.frame.front = $('frameFront').value; frameChanged(); });
 
   // ---------------- logo on the frame ----------------
   function logoPath(rings) {
@@ -1663,11 +1706,12 @@
           const forResult = result;
           setTimeout(() => {
             if (previewMode !== '3d' || result !== forResult) return;
-            viewer.setModel(result, built); viewer.modelFor = result; viewer.setVisible(true); renderPreview();
+            viewer.setModel(result, built); viewer.modelFor = result; viewer.setFrame(currentFrame()); viewer.setVisible(true); renderPreview();
           }, 30);
           return;
         }
         viewer.setModel(result, built);
+        viewer.setFrame(currentFrame());
         viewer.setVisible(true);
         $('legend').innerHTML = `Drag to orbit, scroll to zoom, right-drag to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${(built.thickness * result.layers.length - (result.base ? built.thickness - result.base.z.seat : 0)).toFixed(1)} mm.`;
       } catch (e) {
@@ -1678,6 +1722,8 @@
     }
     if (previewMode === 'stack') {
       box.innerHTML = LMExport.previewSVG(result, built);
+      const fr = currentFrame();
+      if (fr) box.querySelector('svg') && frameSVG(box.querySelector('svg'), fr, built.W, built.H);
       $('legend').innerHTML = `What the glued-up map will look like${built.style === 'lattice' ? '' : ' (darker = deeper layer)'}. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} mm.`;
       if (addPreviewHandles()) $('legend').innerHTML += ' <span>Drag an icon or text to move it; click it, then drag its corner to resize.</span>';
     } else {
@@ -1837,7 +1883,7 @@
       areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}`,
       bbox: cur.bbox,
     };
-    const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, built, meta, setStatus);
+    const blob = result.kind === 'print' ? await LMPrint.buildZip(result, built, meta, setStatus) : await LMExport.buildZip(result, Object.assign({}, built, { frame: st.frame }), meta, setStatus);
     return { blob, slug, meta };
   }
   $('dlBtn').addEventListener('click', async () => {
@@ -1876,6 +1922,8 @@
     const nI = (s.icons || []).filter((i) => i.type !== 'text').length, texts = (s.icons || []).filter((i) => i.type === 'text');
     if (nI) out.push(`Icons: ${nI}`);
     if (texts.length) out.push(`Text: ${texts.map((t) => `“${t.text}”`).join(', ')}`);
+    const fr = result.kind !== 'print' && LMPrice.chosenFrame(Object.assign({}, s, { frame: st.frame }));
+    if (fr) out.push(`Frame: ${fr.name.toLowerCase()} shadow box, ${fr.w} × ${fr.h} in inside, at least ${fr.needIn.toFixed(2)} in deep, ${fr.front === 'open' ? 'open front (leave the acrylic out)' : 'acrylic front'}`);
     if (s.logo && s.logo.rings) out.push(`Logo: engraved on the frame, ${s.logo.pos.replace('-', ' ')}, ${s.logo.size} mm tall`);
     if (s.label && s.label.on && s.label.title) out.push(`Title: “${s.label.title}”${s.label.showSub && s.label.sub ? ` / “${s.label.sub}”` : ''}`);
     return out.join('\n');
@@ -1905,7 +1953,7 @@
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
   function quoteSettings() {
     if (st.mode === 'print') return { kind: 'print', W: st.W, H: st.H, print: st.print, label: resolvedLabel(cur && cur.center), icons: st.print.on.icons ? st.icons : [] };
-    return Object.assign(settingsForBuild(), { icons: st.icons, logo: st.logo.rings ? { pos: st.logo.pos } : null });
+    return Object.assign(settingsForBuild(), { icons: st.icons, logo: st.logo.rings ? { pos: st.logo.pos } : null, frame: st.frame });
   }
   async function refreshQuote() {
     const seq = ++quoteSeq;
@@ -2015,7 +2063,7 @@
       const zip = await slim.generateAsync({ type: 'base64', compression: 'DEFLATE' });
       const body = {
         name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'),
-        design: { place: meta.place, summary: designSummary(meta), settings: { meta, settings: built } },
+        design: { place: meta.place, summary: designSummary(meta), settings: { meta, settings: Object.assign({}, built, { frame: st.frame }) } },
         preview: await previewPNG(), zip, zipName: slug + '.zip',
       };
       let json = JSON.stringify(body);
@@ -2114,7 +2162,7 @@
       sec.querySelector('.next-btn').textContent = nxt ? `Next: ${foldTitle(nxt)}` : (ordering() ? 'Next: preview and order' : 'Next: make the files');
     });
   }
-  { const _save = save; save = () => { _save(); summarise(); }; }
+  { const _save = save; save = () => { _save(); summarise(); renderFrameUI(); }; }
 
   // ---------------- init ----------------
   AreaCache.init().then(() => { markStale(); renderCacheNote(); });
@@ -2131,6 +2179,7 @@
   ovCenter = areaInfo().center;
   renderLabelUI();
   renderLogoUI();
+  renderFrameUI();
   drawFrame();
   renderIcons();
   // The homepage's buttons open the maker as a buyer (?mode=order) or a maker (?mode=diy);

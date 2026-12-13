@@ -64,6 +64,15 @@
       { key: 'ship_l', label: 'Shipping, up to 24 in', unit: '$', value: 30, note: '' },
       { key: 'ship_xl', label: 'Shipping, bigger', unit: '$', value: 55, note: 'Oversize box; UPS Ground with surcharges.' },
     ] },
+    { group: 'Frames (ready-made shadow boxes)', items: [
+      { key: 'frame_s', label: 'Frame, up to 10 in', unit: '$', value: 24, note: 'A black or natural wood shadow box with an acrylic front, bought ready-made (e.g. Poster Palooza or CustomPictureFrames.com on Amazon).' },
+      { key: 'frame_m', label: 'Frame, up to 14 in', unit: '$', value: 34, note: '11 × 14 and 12 × 12 in run about $25–40.' },
+      { key: 'frame_l', label: 'Frame, up to 20 in', unit: '$', value: 55, note: '12 × 16 and 16 × 20 in.' },
+      { key: 'frame_xl', label: 'Frame, up to 24 in', unit: '$', value: 80, note: '18 × 24 and 24 × 24 in.' },
+      { key: 'frame_depth', label: 'Deepest map a frame holds', unit: 'in', value: 1.5, note: 'Usable depth inside the frame. Check this on each listing: sellers mix up frame depth and usable depth.' },
+      { key: 'frame_fit', label: 'Fitting the map in its frame', unit: 'min', value: 10, note: 'Mounting, cleaning the front, closing up.' },
+      { key: 'frame_ship', label: 'Extra packing and shipping for a frame', unit: '$', value: 8, note: 'A bigger, heavier box.' },
+    ] },
     { group: 'Pricing', items: [
       { key: 'markup', label: 'Markup on what it costs us to make', unit: '×', value: 1.45, note: 'Covers card fees (≈ 3%), remakes and profit. Shipping is charged at cost.' },
       { key: 'minimum', label: 'Smallest order', unit: '$', value: 45, note: 'Before shipping.' },
@@ -92,6 +101,36 @@
   const PAINTED = new Set(['black', 'navy', 'blue', 'white']);
   const num = (v, d) => (Number.isFinite(+v) ? +v : d);
   const money = (v) => Math.round(v * 100) / 100;
+
+  // Inside sizes (in) that ready-made shadow boxes come in; either way round.
+  const FRAME_SIZES = [[8, 8], [8, 10], [10, 10], [11, 14], [12, 12], [12, 16], [16, 20], [18, 24], [20, 20], [24, 24]];
+  const FRAME_STYLES = { black: 'Black', natural: 'Natural wood' };
+
+  /**
+   * Can this design go in a ready-made frame? s as for quote(). Returns
+   * { ok: true, w, h, depthIn, needIn, tier } with the frame's inside size in inches, or { ok: false, reason }.
+   */
+  function frameFit(s, savedRates) {
+    const R = mergeRates(savedRates);
+    if (!s || s.kind === 'print') return { ok: false, reason: 'Frames are for laser-cut maps for now.' };
+    if (s.shape === 'hex' || s.shape === 'custom') return { ok: false, reason: 'Frames are rectangles, so they fit rectangle and circle maps.' };
+    const Win = num(s.W, 0) / MM_PER_IN, Hin = num(s.H, 0) / MM_PER_IN;
+    const size = FRAME_SIZES.find(([a, b]) => (Math.abs(Win - a) < 0.15 && Math.abs(Hin - b) < 0.15) || (Math.abs(Win - b) < 0.15 && Math.abs(Hin - a) < 0.15));
+    if (!size) return { ok: false, reason: `Ready-made frames come in standard sizes: ${FRAME_SIZES.map(([a, b]) => a + ' × ' + b).join(', ')} in. Pick one of those to add a frame.` };
+    const N = Math.max(1, Math.round(num(s.layers, 1)));
+    const needIn = (N * num(s.thickness, 3) + (s.printBase ? 4 : 0)) / MM_PER_IN;
+    if (needIn > R.frame_depth + 1e-6) return { ok: false, reason: `This map is ${needIn.toFixed(2)} in deep; the frames hold up to ${R.frame_depth} in. Use fewer or thinner layers to frame it.` };
+    const w = Win > Hin ? Math.max(...size) : Math.min(...size), h = Win > Hin ? Math.min(...size) : Math.max(...size);
+    const longest = Math.max(w, h);
+    return { ok: true, w, h, needIn, depthIn: R.frame_depth, tier: longest <= 10 ? 's' : longest <= 14 ? 'm' : longest <= 20 ? 'l' : 'xl' };
+  }
+  /** The frame chosen in s.frame = { style: 'black'|'natural', front: 'glass'|'open' }, if it fits; else null. */
+  function chosenFrame(s, savedRates) {
+    const f = s && s.frame;
+    if (!f || !FRAME_STYLES[f.style]) return null;
+    const fit = frameFit(s, savedRates);
+    return fit.ok ? Object.assign({ style: f.style, front: f.front === 'open' ? 'open' : 'glass', name: FRAME_STYLES[f.style] }, fit) : null;
+  }
 
   /**
    * Quote a design. s is the map maker's build settings: settingsForBuild() for laser maps,
@@ -156,6 +195,9 @@
       add('Assembly and finishing', labour(R.lab_setup + R.lab_weed * mapSqft * N + R.lab_glue * N + R.lab_finish) + R.supplies);
     }
 
+    const frame = chosenFrame(s, savedRates);
+    if (frame) add(`${frame.name} frame, ${frame.w} × ${frame.h} in, ${frame.front === 'open' ? 'open front' : 'acrylic front'}`, R['frame_' + frame.tier] + labour(R.frame_fit));
+
     // charge = cost × markup, spread over the lines so they add up to the total
     let made = 0;
     for (const l of lines) { l.amount = money(l.amount * R.markup); made += l.amount; }
@@ -165,7 +207,7 @@
     if (lines.length) { const big = lines.reduce((a, b) => (b.amount > a.amount ? b : a)); big.amount = money(big.amount + rounded - made); }
 
     const tier = longest <= 12.5 ? 's' : longest <= 18 ? 'm' : longest <= 24 ? 'l' : 'xl';
-    const shipping = money(R['ship_' + tier] + R['pack_' + tier]);
+    const shipping = money(R['ship_' + tier] + R['pack_' + tier] + (frame ? R.frame_ship : 0));
     return {
       ok: true,
       lines,
@@ -179,6 +221,6 @@
 
   const fmt = (v) => '$' + (Math.round(v) === v ? v.toFixed(0) : v.toFixed(2));
 
-  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, fmt };
+  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, fmt, frameFit, chosenFrame, FRAME_SIZES, FRAME_STYLES };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.LMPrice;
 })(typeof window !== 'undefined' ? window : globalThis);

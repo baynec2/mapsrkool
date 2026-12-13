@@ -278,6 +278,24 @@
     return `<tr><th>Materials</th><td>${per.join('<br>')}</td></tr>` +
       `<tr><th>Shopping list</th><td>${shop} — ${s.thickness} mm thick, each at least ${f3(s.W)} × ${f3(s.H)} mm (${minIn}). Note: “12×12” craft sheets usually measure about 11.75″.</td></tr>`;
   }
+  /** How to frame the finished map in a ready-made shadow box (or why one won't fit). */
+  function framingSection(s, N) {
+    const P = root.LMPrice;
+    if (!P || !P.frameFit) return '';
+    const fit = P.frameFit(s);
+    const deep = ((N * (s.thickness || 3) + (s.printBase ? 4 : 0)) / 25.4).toFixed(2);
+    if (!fit.ok) {
+      if (s.shape === 'hex' || s.shape === 'custom') return '';
+      return `<h2>Framing it</h2><p>This map isn't a size ready-made shadow boxes come in (${P.FRAME_SIZES.map(([a, b]) => a + '×' + b).join(', ')} in), so it needs a custom frame at least ${deep} in deep inside. Or hang it as it is: it's made to be hung without a frame.</p>`;
+    }
+    const style = s.frame && P.FRAME_STYLES[s.frame.style] ? P.FRAME_STYLES[s.frame.style].toLowerCase() + ' ' : '';
+    const q = encodeURIComponent(`${fit.w}x${fit.h} shadow box frame ${style}`.trim());
+    return `<h2>Framing it</h2>
+<p>It fits a <b>${fit.w} × ${fit.h} in ${style}shadow box</b> with at least <b>${deep} in</b> of usable depth inside (<a href="https://www.amazon.com/s?k=${q}">search Amazon</a>). Check the usable depth on the listing: sellers often give the frame's outside depth instead.</p>
+<ol><li>Take the backing board out and stick the map to it with a few dots of glue or double-sided foam tape, square to the edges.</li>
+<li>Wipe the inside of the front with a dry microfibre cloth (or leave the front out for an open look), and close the frame up.</li></ol>`;
+  }
+
   function paintSteps(s, N) {
     const painted = [];
     for (let k = s.printBase ? 2 : 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
@@ -432,6 +450,7 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
 <li>Optional: stain or paint individual layers <i>before</i> gluing (e.g. blue water on layer 1).</li>
 </ol>
 
+${framingSection(s, N)}
 <h2>What went where</h2>
 <table><tr><th>Map feature</th><th>Treatment</th></tr>${catRows}${iconRows}</table>
 <p><small>Layer 1 is the bottom. A feature "cut away down to layer 2" is a hole in layers 3 and up, so you see layer 2 at that spot. Settings used are saved in <code>settings.json</code>.</small></p>
