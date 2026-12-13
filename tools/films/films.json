@@ -60,10 +60,10 @@
     "icons": [
      {
       "id": "h1",
-      "lat": 32.0698,
+      "lat": 32.0688,
       "lng": -81.0951,
       "type": "heart",
-      "size": 20,
+      "size": 18,
       "mode": "raised",
       "color": "#b3362b"
      }
@@ -146,9 +146,9 @@
   },
   "angels": {
    "view": {
-    "lat": 37.2695,
-    "lng": -112.948,
-    "z": 15.4
+    "lat": 37.27,
+    "lng": -112.9475,
+    "z": 16.2
    },
    "on": [
     "water",
@@ -188,14 +188,20 @@
     "icons": [
      {
       "id": "s1",
-      "lat": 37.2692,
-      "lng": -112.9477,
+      "lat": 37.2695,
+      "lng": -112.9481,
       "type": "star",
-      "size": 22,
+      "size": 16,
       "mode": "engrave",
-      "color": "#f1eee7"
+      "color": "#b3362b"
      }
-    ]
+    ],
+    "topo": {
+     "method": "balanced",
+     "custom": "",
+     "smooth": 0.8,
+     "minor": 0
+    }
    },
    "camera": {
     "wide": [
@@ -313,12 +319,12 @@
     "icons": [
      {
       "id": "h1",
-      "lat": 44.3106,
-      "lng": -74.0022,
+      "lat": 44.315,
+      "lng": -73.9856,
       "type": "house",
-      "size": 22,
+      "size": 18,
       "mode": "engrave",
-      "color": "#f1eee7"
+      "color": "#b3362b"
      }
     ]
    },
@@ -808,7 +814,6 @@
     "roads_minor",
     "roads_service",
     "rail",
-    "paths",
     "buildings"
    ],
    "settings": {
@@ -837,7 +842,7 @@
     "icons": [
      {
       "id": "s1",
-      "lat": 40.203,
+      "lat": 40.2026,
       "lng": -77.1952,
       "type": "star",
       "size": 18,
