@@ -94,7 +94,7 @@
   .or { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 clamp(24px, 4vw, 64px); color: var(--ink-2); font-family: var(--display); font-style: italic; font-size: 18px; }
   .or::before, .or::after { content: ""; flex: 1; width: 1px; background: var(--rule); }
 
-  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0 0 26px; font-size: 15px; max-width: 34em; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 0 0 22px; padding-top: 20px; border-top: 1px solid var(--rule); font-size: 15px; width: 100%; }
   .facts dt { color: var(--birch); font-weight: 600; }
   .facts dd { margin: 0; color: var(--ink-2); }
   .way p.free { flex: 0; }
@@ -141,15 +141,15 @@
     <section class="way featured">
       <h2>We'll make it for you</h2>
       <ol class="steps">
-        <li><span><b>Design it.</b> Pick the place, size, shape and woods, and add labels or icons.</span></li>
-        <li><span><b>Order it.</b> Click <em>Order this map</em> in the map maker and pay by card. Your card is only held, not charged, until we accept your order, and we confirm by email within <span class="confirm-days">2 days</span>.</span></li>
-        <li><span><b>We make it.</b> Every layer is laser-cut, stacked, glued and shipped to you ready to hang.</span></li>
+        <li><span><b>Design it.</b> Pick the place, size and woods.</span></li>
+        <li><span><b>Order it.</b> Your card is only held until we accept, within <span class="confirm-days">2 days</span>.</span></li>
+        <li><span><b>We make it.</b> Cut, glued and shipped ready to hang.</span></li>
       </ol>
       <dl class="facts">
-        <dt>Woods</dt><dd>Baltic birch, maple, cherry and walnut, on a natural or painted (black, navy or white) backing board. Or a multi-colour 3D print.</dd>
-        <dt>Sizes</dt><dd>8 × 8 in to 16 × 20 in, or your own size. Rectangle, circle, hexagon or a custom outline.</dd>
-        <dt>Making time</dt><dd><span class="make-days">5–10 days</span>, then shipping.</dd>
-        <dt>Shipping</dt><dd>US addresses only<span class="ship-cost">, flat rate</span>.</dd>
+        <dt>Woods</dt><dd>Birch, maple, cherry, walnut</dd>
+        <dt>Sizes</dt><dd>8 × 8 in to 16 × 20 in, or custom</dd>
+        <dt>Ready in</dt><dd><span class="make-days">5–10 days</span>, plus shipping</dd>
+        <dt>Ships to</dt><dd>US only<span class="ship-cost"></span></dd>
       </dl>
       <p class="from" id="from" hidden></p>
       <a class="btn wood" href="app.html?mode=order">Order a finished map</a>
@@ -260,12 +260,12 @@
     const q = await r.json();
     if (!q.ok || !(q.total > 0)) return;
     const el = document.getElementById('from');
-    el.innerHTML = `<b>From $${Math.round(q.total)}</b> for an 8 × 8 in, three-layer map. Bigger maps and more layers cost more; you see the exact price as you design.`;
+    el.innerHTML = `<b>From $${Math.round(q.total)}</b> for 8 × 8 in`;
     el.hidden = false;
     const put = (sel, t) => document.querySelectorAll(sel).forEach((e) => { e.textContent = t; });
     if (Array.isArray(q.days)) put('.make-days', `${q.days[0]}–${q.days[1]} days`);
     if (q.confirmDays) put('.confirm-days', `${q.confirmDays} day${q.confirmDays === 1 ? '' : 's'}`);
-    if (q.shipping > 0) put('.ship-cost', `, $${Math.round(q.shipping)} flat rate`);
+    if (q.shipping > 0) put('.ship-cost', `, $${Math.round(q.shipping)}`);
   } catch (e) { /* no price shown */ }
 })();
 </script>
