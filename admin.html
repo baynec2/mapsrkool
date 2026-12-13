@@ -195,8 +195,13 @@
   function renderSetup() {
     const items = [
       [server.storage, 'Price storage connected', 'Price storage not connected (edits can’t be saved yet)'],
-      [server.payments, 'Stripe payments connected', 'Stripe not connected (orders are emailed without payment)'],
-      [server.webhook, 'Stripe webhook set up', 'Stripe webhook not set up (no new-order emails)'],
+      [server.payments && server.stripe && server.stripe.ok,
+        server.stripeMode === 'live' ? 'Stripe: LIVE, taking real payments' : 'Stripe: test mode, no real charges',
+        !server.payments ? 'Stripe not connected (orders are emailed without payment)' : `Stripe key not working: ${server.stripe && server.stripe.error || 'unknown'}`],
+      [server.webhook && server.stripe && server.stripe.hook === 'enabled', 'Stripe webhook set up',
+        !server.webhook ? 'Stripe webhook secret missing (no new-order emails)'
+          : server.stripe && server.stripe.ok && !server.stripe.hook ? `No Stripe webhook for ${location.host} in ${server.stripeMode} mode (no new-order emails)`
+          : 'Stripe webhook not confirmed (no new-order emails)'],
       [server.email, 'Order emails set up', 'Order emails not set up (Resend)'],
     ];
     $('setup').innerHTML = items.map(([on, yes, no]) => `<li class="${on ? 'on' : ''}">${esc(on ? yes : no)}</li>`).join('');

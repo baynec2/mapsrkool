@@ -14,7 +14,7 @@
  */
 import lib from './_lib.js';
 
-const { stripe, sendEmail, ownerAddresses, esc, loadShop, forgetOpenCount } = lib;
+const { stripe, webhookSecret, paymentsReady, sendEmail, ownerAddresses, esc, loadShop, forgetOpenCount } = lib;
 
 const money = (cents, cur) => `${(cents / 100).toFixed(2)} ${String(cur || 'usd').toUpperCase()}`;
 
@@ -62,8 +62,8 @@ ${status === 'held' ? `<p><b>Accept or decline it in /admin within ${shop.confir
 }
 
 export async function POST(request) {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!secret || !process.env.STRIPE_SECRET_KEY) return new Response('Webhook not configured', { status: 503 });
+  const secret = webhookSecret();
+  if (!secret || !paymentsReady()) return new Response('Webhook not configured', { status: 503 });
   const sig = request.headers.get('stripe-signature');
   const body = await request.text();
   let event;

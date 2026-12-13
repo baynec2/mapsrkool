@@ -77,14 +77,36 @@ async function sendEmail(msg) {
 }
 const ownerAddresses = () => String(process.env.ORDER_TO || '').split(',').map((x) => x.trim()).filter(Boolean);
 
-const paymentsReady = () => !!process.env.STRIPE_SECRET_KEY;
+// mapsrkool.com takes real payments with STRIPE_LIVE_SECRET_KEY (and its webhook's STRIPE_LIVE_WEBHOOK_SECRET);
+// test sites and local development keep the sandbox keys, so testing never charges anyone
+const liveOn = () => process.env.VERCEL_ENV === 'production' && !!process.env.STRIPE_LIVE_SECRET_KEY;
+const stripeKey = () => (liveOn() ? process.env.STRIPE_LIVE_SECRET_KEY : process.env.STRIPE_SECRET_KEY) || '';
+const webhookSecret = () => (liveOn() ? process.env.STRIPE_LIVE_WEBHOOK_SECRET : process.env.STRIPE_WEBHOOK_SECRET) || '';
+const stripeMode = () => (/^(sk|rk)_live_/.test(stripeKey()) ? 'live' : 'test');
+const paymentsReady = () => !!stripeKey();
 let stripeClient = null;
 function stripe() {
   if (!stripeClient) {
     const Stripe = require('stripe');
-    stripeClient = new Stripe(process.env.STRIPE_SECRET_KEY);
+    stripeClient = new Stripe(stripeKey());
   }
   return stripeClient;
+}
+/** For the admin page: does the key work, and is a webhook registered for this site? (cached a minute) */
+let checked = null;
+async function stripeCheck(host) {
+  if (!paymentsReady()) return { ok: false, error: 'No Stripe key' };
+  if (checked && Date.now() - checked.at < 60000) return checked.value;
+  let value;
+  try {
+    const list = await stripe().webhookEndpoints.list({ limit: 100 });
+    const hook = list.data.find((w) => w.url === `https://${host}/api/stripe-webhook`);
+    value = { ok: true, hook: hook ? hook.status : null };
+  } catch (e) {
+    value = { ok: false, error: e.message };
+  }
+  checked = { at: Date.now(), value };
+  return value;
 }
 
 // ---------- shop settings: taking orders or not ----------
@@ -151,4 +173,4 @@ const forgetOpenCount = () => { openCache = null; };
 
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount };
+module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount, stripeMode, stripeCheck, webhookSecret };
