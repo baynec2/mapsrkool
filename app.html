@@ -208,17 +208,21 @@
           <details class="adv maker-only">
             <summary>Fit and depth</summary>
             <div class="row2">
-              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2"></label>
-              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05"></label>
+              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2">
+                 <small>How far the printed city blocks rise into the gaps of the wood. Raise it for more grip, lower it if the wood won't sit flat.</small></label>
+              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05">
+                 <small>The gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</small></label>
             </div>
             <div class="row2" id="pbWaterRow">
-              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
-              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
+              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2">
+                 <small>How far the shallowest water sits below the wood. More makes shorelines stand out.</small></label>
+              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2">
+                 <small>How far the deepest water sits below. The gap between the two sets how dramatic the depth looks.</small></label>
             </div>
             <div class="row2">
-              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2"></label>
+              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2">
+                 <small>Small buildings are raised at least this much so they still show. Raise it if low buildings disappear.</small></label>
             </div>
-            <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
           </details>
         </div>
       </div>
@@ -275,16 +279,17 @@
       </div>
       <details class="adv maker-only">
         <summary>Fine-tuning</summary>
-        <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
+        <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1">
+           <small>How wide streets are cut. Wider is sturdier and easier to read from across a room; narrower shows more of the street pattern.</small></label>
         <label class="field">Smallest detail (mm) <output id="mdOut">0.6</output><input id="minDetail" type="range" min="0" max="2" step="0.1" value="0.6">
           <small>Slivers of wood thinner than this are removed so they don't burn or break.</small></label>
         <label class="field lat-only">Thinnest wood strip (mm) <output id="msOut">1.2</output><input id="minStrip" type="range" min="0.6" max="3" step="0.1" value="1.2">
           <small>Streets narrower than this are widened so the lattice doesn't snap. ~1.2 mm suits 3 mm plywood.</small></label>
         <label class="field lat-only">Remove loose bits smaller than (mm²)<input id="looseMin" type="number" min="0" step="10" value="60">
           <small>Street pieces that don't connect to the main lattice are dropped unless they're at least this big.</small></label>
-        <label class="check"><input type="checkbox" id="guides" checked> Score alignment guides for gluing (blue lines)</label>
-        <label class="check"><input type="checkbox" id="placeMarks" checked> Engrave where loose pieces go (buildings, islands, icons) on the layer below</label>
-        <label class="check"><input type="checkbox" id="pins"> Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)</label>
+        <label class="check"><input type="checkbox" id="guides" checked><span>Score alignment guides for gluing (blue lines)<small>Light lines on each layer showing where the layer above sits. Turn off if you'd rather have no marks at all.</small></span></label>
+        <label class="check"><input type="checkbox" id="placeMarks" checked><span>Engrave where loose pieces go (buildings, islands, icons) on the layer below<small>Makes gluing small pieces quick. Turn off for a clean look if you'll place them by eye.</small></span></label>
+        <label class="check"><input type="checkbox" id="pins"><span>Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)<small>Holes in each corner so dowels line every layer up exactly. Useful for big maps or many layers.</small></span></label>
       </details>
     </section>
 
