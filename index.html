@@ -94,6 +94,8 @@
   .or { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 0 clamp(24px, 4vw, 64px); color: var(--ink-2); font-family: var(--display); font-style: italic; font-size: 18px; }
   .or::before, .or::after { content: ""; flex: 1; width: 1px; background: var(--rule); }
 
+  .from { margin: -10px 0 24px; color: var(--ink-2); font-size: 15px; }
+  .from b { font-family: var(--display); font-weight: 450; font-size: 26px; color: var(--ink); letter-spacing: -.02em; margin-right: 4px; }
   footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 22px var(--pad); border-top: 1px solid rgba(226,196,143,.12); font-size: 13px; color: var(--ink-2); }
 
   @media (max-width: 860px) {
@@ -138,6 +140,7 @@
         <li><span><b>Order it.</b> Choose <em>Order this map</em>. We reply by email with a price.</span></li>
         <li><span><b>We make it.</b> Every layer is laser-cut, stacked, glued and shipped to you ready to hang.</span></li>
       </ol>
+      <p class="from" id="from" hidden></p>
       <a class="btn wood" href="app.html?mode=order">Order a finished map</a>
     </section>
     <div class="or" aria-hidden="true">or</div>
@@ -221,6 +224,21 @@
   }).observe(hero);
   tall.addEventListener('change', () => { const i = cur < 0 ? 0 : cur; films.forEach((v) => { v.removeAttribute('src'); v.dataset.i = ''; }); cur = -1; show(i); });
   load(films[1], 0); films[0].classList.remove('on'); front = 0; show(0);
+})();
+</script>
+<script>
+// Starting price, from the same live quote the map maker uses (so it follows the admin's rates):
+// the smallest size, three layers, birch on black. Hidden if the quote can't be had.
+(async function () {
+  try {
+    const r = await fetch('/api/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { W: 203.2, H: 203.2, style: 'lattice', layers: 3, thickness: 3, border: 6, materials: ['black', 'birch', 'birch'] } }) });
+    const q = await r.json();
+    if (!q.ok || !(q.total > 0)) return;
+    const el = document.getElementById('from');
+    el.innerHTML = `<b>From $${Math.round(q.total)}</b> for an 8 × 8 in, three-layer map. Bigger maps and more layers cost more; you see the exact price as you design.`;
+    el.hidden = false;
+  } catch (e) { /* no price shown */ }
 })();
 </script>
 </body>
