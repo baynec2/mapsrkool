@@ -2056,5 +2056,15 @@
   renderLabelUI();
   drawFrame();
   renderIcons();
+  // The homepage's buttons open the maker as a buyer (?mode=order) or a maker (?mode=diy);
+  // plain /app keeps whichever the visitor chose last. The design itself is kept either way.
+  {
+    const want = { order: 'order', diy: 'make', make: 'make' }[new URLSearchParams(location.search).get('mode')];
+    if (want) {
+      setWho(want, true);
+      const u = new URL(location.href); u.searchParams.delete('mode');
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  }
   openFold(folds[0]);
 })();
