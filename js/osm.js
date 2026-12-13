@@ -70,6 +70,41 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Servers that refused us during this visit: banned ones are skipped for good, busy ones for a minute.
+  const benched = new Map(); // host -> time it may be tried again
+  const usable = (url) => (benched.get(new URL(url).host) || 0) <= Date.now();
+  function bench(host, msg) {
+    const banned = /banned|blocked|forbidden|HTTP 403/i.test(msg);
+    benched.set(host, banned ? Infinity : Date.now() + 60e3);
+  }
+
+  /** One request to one server; resolves with the JSON or rejects with a reason. */
+  async function ask(url, query, signal) {
+    const res = await fetch(url, {
+      method: 'POST', signal,
+      body: 'data=' + encodeURIComponent(query),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    });
+    const text = await res.text();
+    let json = null;
+    try { json = JSON.parse(text); } catch (e) { /* HTML error page */ }
+    if (json && json.error) throw new Error(String(json.error).slice(0, 160));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!json) {
+      const msg = (text.match(/<p><strong[^>]*>Error<\/strong>:([^<]*)/) || [])[1];
+      throw new Error(msg ? msg.trim() : 'server busy (non-JSON reply)');
+    }
+    if (!Array.isArray(json.elements)) throw new Error('no map data in the reply');
+    if (json.remark && /timed out|out of memory|runtime error/i.test(json.remark)) {
+      throw Object.assign(new Error('area too large for the server: ' + json.remark.slice(0, 120)), { tooLarge: true });
+    }
+    return json;
+  }
+
+  /**
+   * Ask the Overpass servers. The first starts at once; if it hasn't answered after a few seconds
+   * the next one starts too, and the first good answer wins (the others are cancelled).
+   */
   async function fetchOverpass(query, onStatus) {
     const errors = [];
     const waits = [0, 4000, 10000];
@@ -78,35 +113,63 @@
         onStatus && onStatus(`Map servers are busy — retrying in ${waits[round] / 1000}s…`);
         await sleep(waits[round]);
       }
-      for (const url of ENDPOINTS) {
-        const host = new URL(url).host;
-        try {
-          onStatus && onStatus(`Downloading map data from ${host}…`);
-          const res = await fetch(url, {
-            method: 'POST',
-            body: 'data=' + encodeURIComponent(query),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      let list = ENDPOINTS.filter(usable);
+      if (!list.length) list = ENDPOINTS.filter((u) => benched.get(new URL(u).host) !== Infinity);
+      if (!list.length) break;
+      onStatus && onStatus('Downloading map data…');
+      const ctl = list.map(() => new AbortController());
+      let tooLarge = null;
+      const result = await new Promise((resolve) => {
+        let started = 0, failed = 0, done = false, timer = null;
+        const startNext = () => {
+          if (done || started >= list.length) return;
+          const i = started++;
+          const host = new URL(list[i]).host;
+          clearTimeout(timer);
+          timer = setTimeout(startNext, 5000); // no answer yet: bring in the next server as well
+          ask(list[i], query, ctl[i].signal).then((json) => {
+            if (done) return;
+            done = true; clearTimeout(timer);
+            ctl.forEach((c, k) => k !== i && c.abort());
+            resolve(json);
+          }, (e) => {
+            if (done) return;
+            if (e.name !== 'AbortError') { errors.push(`${host}: ${e.message}`); bench(host, e.message); }
+            if (e.tooLarge) tooLarge = e;
+            failed++;
+            if (failed >= list.length) { done = true; clearTimeout(timer); resolve(null); } else startNext();
           });
-          const text = await res.text();
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          let json;
-          try { json = JSON.parse(text); } catch (e) {
-            const msg = (text.match(/<p><strong[^>]*>Error<\/strong>:([^<]*)/) || [])[1];
-            throw new Error(msg ? msg.trim() : 'server busy (non-JSON reply)');
-          }
-          // some servers answer 200 with an error object (rate limits, blocks): try the next mirror
-          if (json.error || !Array.isArray(json.elements)) throw new Error(String(json.error || 'no map data in the reply').slice(0, 120));
-          if (json.remark && /timed out|out of memory|runtime error/i.test(json.remark)) {
-            throw new Error('area too large for the server: ' + json.remark.slice(0, 120));
-          }
-          return json;
-        } catch (e) {
-          errors.push(`${host}: ${e.message}`);
-          if (/too large/.test(e.message)) throw new Error('This area has too much map data. Zoom in (a smaller area), or turn off buildings/footpaths. (' + e.message + ')');
-        }
-      }
+        };
+        startNext();
+      });
+      if (result) return result;
+      if (tooLarge) throw new Error('This area has too much map data. Zoom in (a smaller area), or turn off buildings/footpaths. (' + tooLarge.message + ')');
     }
     throw new Error('Could not download map data — the public OpenStreetMap servers are busy. Wait a minute and try again.\n' + errors.slice(-3).join('\n'));
+  }
+
+  /**
+   * Map data for bbox b and categories cats. Uses the map tiles (fast, from a CDN) and falls back to
+   * Overpass. opts.fine: the map is so zoomed in that tile precision could show, so use Overpass.
+   * opts.waterTags: lake names/Wikidata ids are needed (water depth), which only Overpass has.
+   */
+  async function fetchMapData(b, cats, onStatus, opts) {
+    opts = opts || {};
+    if (!opts.fine && root.LMTiles) {
+      try {
+        const json = await root.LMTiles.fetchTiles(b, cats, HIGHWAY, onStatus);
+        if (opts.waterTags && cats.water) {
+          try {
+            const w = await fetchOverpass(buildQuery(b, { water: true }), onStatus);
+            json.elements = json.elements.filter((e) => !(e.tags && (e.tags.natural === 'water' || e.tags.waterway))).concat(w.elements);
+          } catch (e) { console.warn('lake details unavailable; using the map tiles\' water', e); }
+        }
+        return json;
+      } catch (e) {
+        console.warn('map tiles failed; using the Overpass servers', e);
+      }
+    }
+    return fetchOverpass(buildQuery(b, cats), onStatus);
   }
 
   // ---------- projection ----------
@@ -246,5 +309,5 @@
     return { lines, areas, coast, W, H, buildingHeights: heights, waterBodies };
   }
 
-  root.LMOsm = { ENDPOINTS, CATEGORIES, HIGHWAY, buildQuery, fetchOverpass, makeProjection, parse, mercX, mercY };
+  root.LMOsm = { ENDPOINTS, CATEGORIES, HIGHWAY, buildQuery, fetchOverpass, fetchMapData, makeProjection, parse, mercX, mercY };
 })(typeof window !== 'undefined' ? window : globalThis);

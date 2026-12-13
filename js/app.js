@@ -29,6 +29,8 @@
   }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(STORE) || '{}'); Object.assign(st, saved); } catch (e) { /* ignore */ }
+  if (st.who !== 'order' && st.who !== 'make') st.who = Object.keys(saved).length ? 'make' : 'order';
+  const ordering = () => st.who === 'order';
   const migrateToLattice = saved.cats && !saved.style; // saved before styles existed → start on lattice defaults
   if (migrateToLattice) { st.widthScale = 1.4; if (st.layers < 2) st.layers = 2; }
   if (!Array.isArray(st.icons)) st.icons = [];
@@ -69,7 +71,7 @@
   const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
   /** Is this OSM category used by the current mode? */
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
-  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } scheduleQuote(); };
+  let save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } scheduleQuote(); };
 
   let raw = null;        // downloaded data: { id, json, bbox (covers the frame + margin), cats: Set, elev }
   const bedFailed = new Set(); // areas NOAA couldn't serve this session: use the terrain tiles instead
@@ -394,6 +396,20 @@
     }
     return 'custom';
   }
+  function renderSwatches() {
+    const cur = currentScheme(), n = Math.min(st.layers, 4);
+    const keys = Object.keys(LMExport.SCHEMES).concat(cur === 'custom' ? ['custom'] : []);
+    $('schemeSw').innerHTML = keys.map((key) => {
+      const mats = key === 'custom' ? st.materials.slice(-4) : LMExport.schemeMaterials(key, Math.max(2, n));
+      const name = key === 'custom' ? 'Your mix' : LMExport.SCHEMES[key].name.replace(/\s*\(.*\)/, '');
+      const chip = mats.map((m) => `<i style="background:${(LMExport.MATERIALS[m] || {}).color || '#888'}"></i>`).join('');
+      return `<button type="button" role="radio" aria-checked="${key === cur}" class="${key === cur ? 'on' : ''}" data-k="${key}"><span class="chip">${chip}</span>${esc(name)}</button>`;
+    }).join('');
+    $('schemeSw').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.k === 'custom' || b.dataset.k === currentScheme()) return;
+      $('scheme').value = b.dataset.k; $('scheme').dispatchEvent(new Event('change'));
+    }));
+  }
   function renderLayerUI() {
     const N = st.layers;
     const lat = st.style === 'lattice', topo = st.style === 'topo';
@@ -403,6 +419,7 @@
     document.querySelectorAll('#style button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.style));
     ensureMaterials();
     $('scheme').value = currentScheme();
+    renderSwatches();
     $('layerHint').innerHTML = topo
       ? 'The <b>land is the wood</b>: each layer is the ground above a height, so hills rise board by board. Water sits below the lowest land, flat or in depth bands, and streets are engraved on whichever layer they cross.'
       : lat
@@ -454,13 +471,16 @@
       if (!cs.on) tr.className = 'off';
       const opts = [];
       if (lat) {
-        for (let k = N >= 2 ? 2 : 1; k <= N; k++) opts.push(`<option value="${k}">${N === 1 ? 'Cut as lattice' : `Raised to layer ${k}${k === N && N > 2 ? ' (top)' : ''}`}</option>`);
+        for (let k = N >= 2 ? 2 : 1; k <= N; k++) {
+          const txt = N === 1 ? 'Cut as lattice' : N === 2 ? 'Raised' : k === N ? 'Raised, tallest' : ordering() ? `Raised, ${k === 2 ? 'lowest' : `level ${k - 1}`}` : `Raised to layer ${k}`;
+          opts.push(`<option value="${k}">${txt}${!ordering() && N > 2 && k === N ? ` (layer ${k})` : ''}</option>`);
+        }
         if (printedBase()) opts.push(`<option value="${typeof cs.mode === 'number' ? 'outline' : cs.mode}">Coloured on the base</option>`);
-        else opts.push(`<option value="outline">Outline (score line)</option>`, `<option value="engrave">Engrave</option>`);
+        else opts.push(`<option value="outline">Drawn as a line</option>`, `<option value="engrave">Engraved (darker)</option>`);
       } else {
-        opts.push(`<option value="engrave">Engrave on surface</option>`, `<option value="outline">Outline (score line)</option>`);
-        if (c.key === 'water') for (let k = 2; k < N; k++) opts.push(`<option value="depth:${k}">Depth bands → layers 1–${k}</option>`);
-        for (let k = 1; k < N; k++) opts.push(`<option value="${k}">Cut to layer ${k}</option>`);
+        opts.push(`<option value="engrave">Engraved on top</option>`, `<option value="outline">Drawn as a line</option>`);
+        if (c.key === 'water') for (let k = 2; k < N; k++) opts.push(`<option value="depth:${k}">${ordering() ? 'Shows its real depth' + (N > 3 ? ` (${k} steps)` : '') : `Depth bands → layers 1–${k}`}</option>`);
+        for (let k = 1; k < N; k++) opts.push(`<option value="${k}">${ordering() ? (k === 1 ? 'Sunk, deepest' : `Sunk ${N - k} level${N - k === 1 ? '' : 's'}`) : `Cut to layer ${k}`}</option>`);
       }
       const swc = printedBase() && typeof cs.mode !== 'number' ? (st.printBase.colors[PB_COLOR[c.key]] || st.printBase.colors.land)
         : levelOf(cs.mode) != null ? woodColor(isDepth(cs.mode) ? 1 : Math.min(cs.mode, N), N) : cs.mode === 'outline' ? 'transparent;border:1.5px solid #4f7fa3' : '#3b2412';
@@ -1175,16 +1195,18 @@
     const miss = missingCats();
     const partial = raw && covers(raw.bbox, frameBBox()) && miss.length;
     const names = miss.map((k) => CATS.find((c) => c.key === k).label.split(' (')[0].toLowerCase());
-    $('genBtn').textContent = !stale ? (result ? 'Rebuild preview' : 'Build preview')
+    $('genBtn').textContent = ordering() ? (result ? 'Update the preview' : 'See a preview') : !stale ? (result ? 'Rebuild preview' : 'Build preview')
       : partial ? `Download ${names.length > 2 ? names.length + ' more features' : names.join(' & ')} & rebuild`
       : raw || result ? 'Download this area & rebuild' : 'Build preview';
     $('genBtn').classList.toggle('stale', stale && !!raw);
   }
   let timer = null;
+  var dirty = true; // the settings changed since the last preview was built
   function changed(refetchHint) {
     if (wood && (Math.abs(st.W - wood.W) > 1e-6 || Math.abs(st.H - wood.H) > 1e-6 || st.layers !== wood.N || st.style !== 'lattice' || st.shape !== wood.shape)) {
       clearWood('The size, shape or layers changed, so the design no longer matches the wood from the ZIP.');
     }
+    dirty = true;
     save(); drawFrame(); markStale();
     if (typeof refetchHint === 'boolean' && refetchHint) renderIcons();
     if (raw && !needsFetch()) {
@@ -1229,8 +1251,9 @@
     const secs = Math.round((performance.now() - busyT0) / 1000);
     if (secs >= 8) $('busyHint').textContent = `${secs} s so far. The free map servers are sometimes slow; it will get there.`;
   }
-  function busyUI(on) {
+  function busyUI(on, full) {
     clearInterval(creep);
+    $('busy').classList.toggle('quiet', on && !full);
     if (on) {
       pct = 0; cap = 8; busyT0 = performance.now();
       progress('Getting started…', 3); $('busyHint').textContent = 'Big areas can take a minute.';
@@ -1248,7 +1271,7 @@
     $('genBtn').disabled = true;
     try {
       if (needsFetch() && !allowFetch) return;
-      busyUI(true);
+      busyUI(true, allowFetch);
       // the frame is measured on the map; re-measure if the proportions changed while it was hidden
       if (!lastBBox || Math.abs(lastBBox.wh - st.W / st.H) > 1e-6 || (needsFetch() && !raw)) {
         if (!$('mapWrap').classList.contains('on')) { showTab('map'); await nextFrame(); }
@@ -1268,7 +1291,9 @@
         const bbox = reuse ? raw.bbox : padBBox(fb);
         const onCats = {}; want.forEach((k) => (onCats[k] = true));
         if (reuse) setStatus(`Downloading ${want.join(', ').replace(/_/g, ' ')} for this area…`);
-        const json = want.length ? await LMOsm.fetchOverpass(LMOsm.buildQuery(bbox, onCats), setStatus) : { elements: [] };
+        // very zoomed-in maps (under ~1.2 m of ground per mm) use Overpass, whose shapes are exact; water depth needs lake details
+        const fine = widthMetres(fb) / st.W < 1.2;
+        const json = want.length ? await LMOsm.fetchMapData(bbox, onCats, setStatus, { fine, waterTags: needDepth() }) : { elements: [] };
         if (reuse) { // merge the new features in
           const seen = new Set(raw.json.elements.map((e) => e.type + e.id));
           for (const e of json.elements || []) if (!seen.has(e.type + e.id)) raw.json.elements.push(e);
@@ -1322,7 +1347,7 @@
       renderDepthOpts();
       renderTopoOpts();
       renderLayerUI();
-      $('dlBtn').disabled = false; $('orderBtn').disabled = false;
+      $('dlBtn').disabled = false; dirty = false;
       $('previewTab').disabled = false;
       if (previewMode !== 'stack' && previewMode > result.layers.length) previewMode = 'stack';
       renderPreview();
@@ -1372,7 +1397,7 @@
     built = s;
     setStatus('Drawing the preview…'); await painted();
     showStats();
-    $('dlBtn').disabled = false; $('orderBtn').disabled = false;
+    $('dlBtn').disabled = false; dirty = false;
     $('previewTab').disabled = false;
     renderPreview();
     showTab('preview');
@@ -1442,20 +1467,41 @@
     st.units = 'mm';
     return true;
   }
+  // Buyers get shop settings for everything that only matters on a machine; makers get theirs back.
+  const SHOP = { thickness: 3, border: 6 };
+  function setWho(w, user) {
+    if (user && w === st.who) return;
+    if (user && w === 'order') { st.makerKeep = { thickness: st.thickness, border: st.border, labelMode: st.label.mode }; }
+    if (user && w === 'make' && st.makerKeep) {
+      const k = st.makerKeep; st.thickness = k.thickness; st.border = k.border; st.label.mode = k.labelMode; st.makerKeep = null;
+    }
+    st.who = w;
+    if (w === 'order') { Object.assign(st, SHOP); st.label.mode = 'engrave'; }
+    document.body.classList.toggle('who-order', w === 'order');
+    document.querySelectorAll('#who button').forEach((b) => { b.classList.toggle('on', b.dataset.v === w); b.setAttribute('aria-checked', b.dataset.v === w); });
+    const [l, p] = document.querySelectorAll('#mode button');
+    l.textContent = w === 'order' ? 'Laser-cut wood' : 'Laser cut'; p.textContent = w === 'order' ? '3D printed' : '3D print';
+    setMode(st.mode);
+    if (user) {
+      syncSizeInputs(); renderLayerUI(); renderPrintBaseUI(); renderLabelUI(); renderIcons(); changed();
+      summarise();
+    }
+  }
+  document.querySelectorAll('#who button').forEach((b) => b.addEventListener('click', () => setWho(b.dataset.v, true)));
   function setMode(m) {
     st.mode = m;
     document.body.classList.toggle('mode-print', m === 'print');
     document.querySelectorAll('#mode button').forEach((b) => b.classList.toggle('on', b.dataset.v === m));
-    $('tagline').textContent = m === 'print' ? 'Multi-colour 3D-printable city maps' : 'Layered street maps for laser cutting';
+    $('tagline').textContent = ordering() ? 'Layered maps of anywhere, made for you' : m === 'print' ? 'Multi-colour 3D-printable city maps' : 'Layered street maps for laser cutting';
     $('dlBtn').textContent = m === 'print' ? '⬇ Download 3D print files (.zip)' : '⬇ Download laser files (.zip)';
     document.title = m === 'print' ? 'mapsrkool: 3D-printable city maps' : 'mapsrkool — layered wooden street maps for laser cutting';
   }
   document.querySelectorAll('#mode button').forEach((b) => b.addEventListener('click', () => {
     if (b.dataset.v === st.mode) return;
     setMode(b.dataset.v);
-    const resized = st.mode === 'print' && fitToPrinter();
+    const resized = st.mode === 'print' && !ordering() && fitToPrinter(); // orders print in tiles, so any size works
     result = null; built = null;
-    $('dlBtn').disabled = true; $('orderBtn').disabled = true; $('stats').hidden = true; $('previewTab').disabled = true;
+    $('dlBtn').disabled = true; $('stats').hidden = true; $('previewTab').disabled = true;
     showTab('map');
     syncSizeInputs(); renderIcons(); renderPrintUI();
     setStatus(resized ? `Resized to ${st.W} × ${st.H} mm to fit your printer.` : '');
@@ -1560,7 +1606,7 @@
     if (previewMode === 'stack') {
       box.innerHTML = LMExport.previewSVG(result, built);
       $('legend').innerHTML = `What the glued-up map will look like${built.style === 'lattice' ? '' : ' (darker = deeper layer)'}. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} mm.`;
-      if (addPreviewHandles()) $('legend').innerHTML += ' <span>Click an icon or text, then drag its corner to resize.</span>';
+      if (addPreviewHandles()) $('legend').innerHTML += ' <span>Drag an icon or text to move it; click it, then drag its corner to resize.</span>';
     } else {
       const l = result.layers.find((x) => x.n === previewMode);
       if (l.printed && result.base) {
@@ -1569,7 +1615,7 @@
         $('legend').innerHTML = PB_ROWS.filter((r) => b.regions[r.key] && b.regions[r.key].length).map((r) => `<span><i style="background:${b.colors[r.key]}"></i>${r.label}</span>`).join('') +
           `<span><i style="background:${b.colors.land};filter:brightness(.86)"></i>Under the wood</span>` +
           (b.tiles.length > 1 ? `<span><i style="background:#ff3b6b;height:3px"></i>Tile joins (${b.tiles.length} tiles)</span>` : '');
-        if (addPreviewHandles()) $('legend').innerHTML += '<span>Click an icon or text, then drag its corner to resize.</span>';
+        if (addPreviewHandles()) $('legend').innerHTML += '<span>Drag an icon or text to move it; click it, then drag its corner to resize.</span>';
         return;
       }
       box.innerHTML = LMExport.laserViewSVG(l, built);
@@ -1577,7 +1623,7 @@
         (l.score.length ? `<span><i style="background:#0000ff"></i>Score guide (blue)</span>` : '') +
         (l.engrave.length ? `<span><i style="background:#111;height:9px"></i>Raster engrave (black)</span>` : '') +
         `<span>${l.pieces} piece${l.pieces === 1 ? '' : 's'}</span>`;
-      if (addPreviewHandles()) $('legend').innerHTML += '<span>Click an icon or text, then drag its corner to resize.</span>';
+      if (addPreviewHandles()) $('legend').innerHTML += '<span>Drag an icon or text to move it; click it, then drag its corner to resize.</span>';
     }
   }
 
@@ -1589,7 +1635,21 @@
     for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     return rings.length ? { rings, x0, y0, x1, y1 } : null;
   }
-  /** Clickable boxes over the icons in the preview; the selected one gets a corner handle. */
+  /** A point on the built map (mm from the bottom left) back to latitude and longitude. */
+  function mmToLatLng(x, y) {
+    if (!cur || !built) return null;
+    const proj = LMOsm.makeProjection(cur.bbox, built.W, built.H);
+    const b = cur.bbox;
+    // the projection is linear in longitude and in Mercator latitude, so a few Newton steps are plenty
+    let lng = b.w + (b.e - b.w) * (x / built.W), lat = b.s + (b.n - b.s) * (y / built.H);
+    for (let i = 0; i < 6; i++) {
+      const [px, py] = proj(lng, lat), e = 1e-6;
+      const [ax] = proj(lng + e, lat), [, by] = proj(lng, lat + e);
+      lng += (x - px) / ((ax - px) / e); lat += (y - py) / ((by - py) / e);
+    }
+    return [lat, lng];
+  }
+  /** Clickable boxes over the icons in the preview: drag one to move it; the selected one gets a corner handle to resize. */
   function addPreviewHandles() {
     const svg = $('previewSvg').querySelector('svg');
     if (!svg || !built || !built.icons || !built.icons.length) return false;
@@ -1611,7 +1671,39 @@
       const pad = 3 * u, sel = ic.id === selIcon;
       const box = { x: b.x0 - pad, y: H - b.y1 - pad, width: b.x1 - b.x0 + 2 * pad, height: b.y1 - b.y0 + 2 * pad };
       const hit = el('rect', Object.assign({ class: 'pv-hit' + (sel ? ' sel' : ''), 'stroke-width': 1.5 * u, 'stroke-dasharray': `${4 * u} ${3 * u}` }, box));
-      hit.addEventListener('click', () => { selIcon = ic.id; renderIcons(); addPreviewHandles(); });
+      // drag an icon to move it (a click just selects it)
+      let start = null, moved = false, mghost = null, dx = 0, dy = 0;
+      hit.addEventListener('pointerdown', (ev) => {
+        ev.preventDefault();
+        hit.setPointerCapture(ev.pointerId);
+        start = toSvg(ev); moved = false; dx = dy = 0;
+      });
+      hit.addEventListener('pointermove', (ev) => {
+        if (!start) return;
+        const p = toSvg(ev);
+        dx = Math.max(-m.x, Math.min(built.W - m.x, p.x - start.x)); // keep the point it's placed at on the map
+        dy = Math.max(-(H - m.y), Math.min(m.y, p.y - start.y));
+        if (!moved && Math.hypot(dx, dy) < 4 * u) return;
+        if (!moved) {
+          moved = true;
+          mghost = el('path', { class: 'pv-ghost', d: b.rings.map((r) => 'M' + r.map(([x, y]) => `${x.toFixed(2)} ${(H - y).toFixed(2)}`).join('L') + 'Z').join(''), 'fill-rule': 'evenodd' });
+          hit.classList.add('sel', 'moving');
+          g.querySelectorAll('.pv-knob, .pv-size').forEach((e) => e.setAttribute('visibility', 'hidden'));
+        }
+        mghost.setAttribute('transform', `translate(${dx} ${dy})`);
+        hit.setAttribute('transform', `translate(${dx} ${dy})`);
+      });
+      const drop = () => {
+        if (!start) return;
+        start = null;
+        selIcon = ic.id;
+        if (!moved) { renderIcons(); addPreviewHandles(); return; }
+        const ll = mmToLatLng(m.x + dx, m.y - dy); // svg y runs down, map mm run up
+        if (ll) { ic.lat = ll[0]; ic.lng = ll[1]; }
+        renderIcons(); changed(); setStatus('Moved — rebuilding the preview…');
+      };
+      hit.addEventListener('pointerup', drop);
+      hit.addEventListener('pointercancel', drop);
       if (!sel) return;
       // ghost of the new size while dragging, scaled about the point the icon is placed at
       const ax = m.x, ay = H - m.y;
@@ -1795,19 +1887,25 @@
     renderPriceBar(q);
     if (!q) { el.hidden = true; return; }
     el.hidden = false;
-    if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; return; }
+    if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; $('orderBtn').disabled = true; return; }
     const closed = q.accepting === false;
     const open = el.querySelector('details') && el.querySelector('details').open;
     el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
 <p class="q-sub">${fmt(q.made)} + ${fmt(q.shipping)} US shipping · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>
 <details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
     $('orderBtn').textContent = closed ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
+    $('orderBtn').disabled = closed;
   }
 
   const ORDER_LIMIT = 4.2e6; // Vercel functions take at most 4.5 MB per request
   const paying = () => !!(lastQuote && lastQuote.payments);
+  async function ensureBuilt() {
+    while (busy) await new Promise((r) => setTimeout(r, 150)); // an automatic rebuild is under way
+    if (!result || dirty || needsFetch()) await run(true);
+    return !!result && !dirty;
+  }
   $('orderBtn').addEventListener('click', async () => {
-    if (!result) return;
+    if (!(await ensureBuilt())) return;
     await refreshQuote();
     $('orderSum').textContent = designSummary({ place: place || 'Your map', areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}` });
     const q = lastQuote;
@@ -1885,6 +1983,63 @@
   }
   scheduleQuote();
 
+  // ---------------- folding sections ----------------
+  const units = (mm) => (st.units === 'in' ? +(mm / MM_PER_IN).toFixed(1) + ' in' : Math.round(mm) + ' mm');
+  const SHAPES = { rect: 'rectangle', circle: 'circle', hex: 'hexagon', custom: 'custom shape' };
+  const STYLES = { lattice: 'street lattice', blocks: 'layered blocks', topo: 'topographic' };
+  const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+  function summaryFor(sec) {
+    switch (sec.dataset.fold) {
+      case 'place': return place ? place.split(',').slice(0, 2).join(',') : 'Move the map to choose the area';
+      case 'size': { const w = units(st.W), h = units(st.H).replace(/ (in|mm)$/, ''); return `${w.replace(/ (in|mm)$/, '')} × ${h} ${st.units} · ${SHAPES[st.shape] || st.shape}`; }
+      case 'layers': { const sc = currentScheme(); return `${cap1(STYLES[st.style])} · ${st.layers} layer${st.layers === 1 ? '' : 's'} · ${printedBase() ? 'colour printed base' : sc === 'custom' ? 'your own woods' : LMExport.SCHEMES[sc].name.replace(/\s*\(.*\)/, '').toLowerCase()}`; }
+      case 'print': return `${st.print.terrain ? 'With hills' : 'Flat'} · buildings ×${st.print.bScale}`;
+      case 'title': { if (!st.label.on) return 'No title'; const t = resolvedLabel(cur && cur.center).title || (place || '').split(',')[0];
+        return `${t ? `“${t}”` : 'The place name'} on the ${st.label.pos === 'top' ? 'top' : 'bottom'} edge`; }
+      case 'icons': return st.icons.length ? `${st.icons.length} marked place${st.icons.length === 1 ? '' : 's'}` : 'None yet';
+    }
+    return '';
+  }
+  const folds = [...document.querySelectorAll('.panel > section:not(.go)')];
+  const FOLD_KEYS = ['place', 'size', 'print', 'layers', 'title', 'icons'];
+  folds.forEach((sec, i) => {
+    sec.dataset.fold = FOLD_KEYS[i];
+    sec.classList.add('fold');
+    const h = sec.querySelector('h2');
+    h.tabIndex = 0; h.setAttribute('role', 'button');
+    h.insertAdjacentHTML('afterend', '<p class="sum"></p>');
+    const toggle = () => openFold(sec.classList.contains('open') ? null : sec);
+    h.addEventListener('click', toggle);
+    h.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+    const nb = document.createElement('button');
+    nb.type = 'button'; nb.className = 'next-btn';
+    nb.addEventListener('click', () => {
+      const vis = folds.filter((f) => f.offsetParent || f === sec);
+      const nxt = vis[vis.indexOf(sec) + 1];
+      if (nxt) openFold(nxt, true); else { openFold(null); document.querySelector('.panel .go').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+    sec.append(nb);
+  });
+  function openFold(sec, scroll) {
+    folds.forEach((f) => { f.classList.toggle('open', f === sec); f.querySelector('h2').setAttribute('aria-expanded', f === sec); });
+    summarise();
+    if (sec && scroll) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function foldTitle(sec) {
+    const h = sec.querySelector('h2').cloneNode(true);
+    h.querySelectorAll('.num, .opt').forEach((e) => e.remove());
+    return h.textContent.trim().toLowerCase();
+  }
+  function summarise() {
+    const vis = folds.filter((f) => getComputedStyle(f).display !== 'none');
+    vis.forEach((sec, i) => {
+      sec.querySelector('.sum').textContent = summaryFor(sec);
+      const nxt = vis[i + 1];
+      sec.querySelector('.next-btn').textContent = nxt ? `Next: ${foldTitle(nxt)}` : (ordering() ? 'Next: preview and order' : 'Next: make the files');
+    });
+  }
+  { const _save = save; save = () => { _save(); summarise(); }; }
+
   // ---------------- init ----------------
   AreaCache.init().then(() => { markStale(); renderCacheNote(); });
   function renderCacheNote() {
@@ -1893,7 +2048,7 @@
     $('cacheNote').innerHTML = `${n} map area${n === 1 ? '' : 's'} saved on this computer for quick rebuilds. <button type="button" class="link" id="cacheClear">Clear</button>`;
     $('cacheClear').onclick = async () => { await AreaCache.clear(); raw = null; renderCacheNote(); markStale(); };
   }
-  setMode(st.mode);
+  setWho(st.who);
   renderPrintUI();
   syncSizeInputs();
   renderLayerUI();
@@ -1901,4 +2056,5 @@
   renderLabelUI();
   drawFrame();
   renderIcons();
+  openFold(folds[0]);
 })();

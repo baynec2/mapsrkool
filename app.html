@@ -17,15 +17,22 @@
     <svg class="logo" viewBox="0 0 26 22" aria-hidden="true"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/><path d="M7 4.2 19 9.7M13 1.4 9.5 11" stroke="#36b6d1" stroke-width="1.1"/></svg>
     mapsrkool <small id="tagline">Layered street maps for laser cutting</small>
   </a>
-  <div class="seg mode-seg" id="mode" role="radiogroup" aria-label="What are you making?">
-    <button type="button" data-v="laser" class="on">Laser cut</button>
-    <button type="button" data-v="print">3D print</button>
-  </div>
 </header>
 
 <div class="app">
   <aside class="panel">
     <div id="notice" class="notice" role="status" hidden></div>
+    <!-- 0. WHO MAKES IT -->
+    <div class="start">
+      <div class="seg who-seg" id="who" role="radiogroup" aria-label="Who makes the map?">
+        <button type="button" data-v="order" class="on"><b>Order a finished map</b><small>we make it and ship it</small></button>
+        <button type="button" data-v="make"><b>Make it yourself</b><small>free files for your machine</small></button>
+      </div>
+      <div class="seg mode-seg" id="mode" role="radiogroup" aria-label="Made from">
+        <button type="button" data-v="laser" class="on">Laser-cut wood</button>
+        <button type="button" data-v="print">3D printed</button>
+      </div>
+    </div>
     <!-- 1. LOCATION -->
     <section>
       <h2><span class="num">1</span>Find a place</h2>
@@ -77,11 +84,11 @@
         <p class="hint small" id="outlineNote"></p>
       </div>
       <div class="row2">
-        <label class="field">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>
-        <label class="field print-only">Printer
+        <label class="field maker-only">Solid border (mm)<input id="border" type="number" min="0" max="40" step="0.5" value="6"></label>
+        <label class="field print-only maker-only">Printer
           <select id="printer"></select>
         </label>
-        <label class="field laser-only">Laser bed
+        <label class="field laser-only maker-only">Laser bed
           <select id="bed">
             <optgroup label="Epilog">
               <option value="610x305">Fusion Pro 24 (24×12 in)</option>
@@ -104,7 +111,7 @@
           </select>
         </label>
       </div>
-      <div id="sizeWarn" class="warn" hidden></div>
+      <div id="sizeWarn" class="warn maker-only" hidden></div>
     </section>
 
     <!-- 3. LAYERS -->
@@ -114,29 +121,32 @@
       <label class="field" id="pExagRow">Hill height <output id="pExagOut">2×</output><input id="pExag" type="range" min="1" max="6" step="0.5">
         <small>How much taller than real the hills are. At true scale most cities look flat.</small></label>
       <div class="row2">
-        <label class="field">Base thickness (mm)<input id="pBase" type="number" min="1" max="20" step="0.2"></label>
+        <label class="field maker-only">Base thickness (mm)<input id="pBase" type="number" min="1" max="20" step="0.2"></label>
         <label class="field">Road width <output id="pWsOut">1.2×</output><input id="pWidth" type="range" min="0.6" max="3" step="0.1"></label>
       </div>
       <label class="field">Building height <output id="pBOut">1.5×</output><input id="pBScale" type="range" min="0.5" max="5" step="0.25">
         <small>Relative to real height, at the map's scale. Heights come from OpenStreetMap; untagged buildings get a typical height.</small></label>
       <table class="feat print-feat" id="printTable"><thead><tr><th></th><th>Part</th><th>Colour</th><th>Raised (mm)</th></tr></thead><tbody></tbody></table>
-      <p class="hint">Each part is a separate piece of the 3MF file, so you can give each its own filament. The colours are for the preview and the instructions.</p>
+      <p class="hint maker-only">Each part is a separate piece of the 3MF file, so you can give each its own filament. The colours are for the preview and the instructions.</p>
     </section>
 
     <section class="laser-only">
       <h2><span class="num">3</span>Style &amp; layers</h2>
       <div class="seg style-seg" id="style" role="radiogroup" aria-label="Style">
-        <button type="button" data-v="lattice" class="on"><b>Street lattice</b><small>streets are the wood</small></button>
-        <button type="button" data-v="blocks"><b>Layered blocks</b><small>streets cut away</small></button>
-        <button type="button" data-v="topo"><b>Topographic</b><small>hills are the layers</small></button>
+        <button type="button" data-v="lattice" class="on"><svg class="sty" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" rx="3" fill="#1c1c1e"/><path d="M0 12h60M0 27h60M14 0v40M33 0v40M50 0v40M0 40 40 0" stroke="#e8cfa0" stroke-width="3.2" fill="none"/></svg><b>Street lattice</b><small>streets are the wood</small></button>
+        <button type="button" data-v="blocks"><svg class="sty" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" rx="3" fill="#5b3b25"/><g fill="#e8cfa0"><rect x="2" y="2" width="10" height="8" rx="1"/><rect x="16" y="2" width="15" height="8" rx="1"/><rect x="35" y="2" width="13" height="8" rx="1"/><rect x="52" y="2" width="6" height="8" rx="1"/><rect x="2" y="14" width="10" height="11" rx="1"/><rect x="16" y="14" width="15" height="11" rx="1"/><rect x="35" y="14" width="13" height="11" rx="1"/><rect x="52" y="14" width="6" height="11" rx="1"/><rect x="2" y="29" width="10" height="9" rx="1"/><rect x="16" y="29" width="15" height="9" rx="1"/><rect x="35" y="29" width="13" height="9" rx="1"/><rect x="52" y="29" width="6" height="9" rx="1"/></g></svg><b>Layered blocks</b><small>streets cut away</small></button>
+        <button type="button" data-v="topo"><svg class="sty" viewBox="0 0 60 40" aria-hidden="true"><rect width="60" height="40" rx="3" fill="#5b3b25"/><path d="M4 38C6 22 18 8 32 7s24 12 26 31z" fill="#b06a3f"/><path d="M14 38c2-11 10-20 19-21s16 9 17 21z" fill="#d9a877"/><path d="M24 38c1-7 5-12 10-12s9 6 9 12z" fill="#efdfbf"/></svg><b>Topographic</b><small>hills are the layers</small></button>
       </div>
       <div class="row2">
         <label class="field">Number of layers
           <div class="stepper"><button type="button" id="lMinus">−</button><output id="lCount">3</output><button type="button" id="lPlus">+</button></div>
         </label>
-        <label class="field">Board thickness (mm)<input id="thick" type="number" min="0.5" max="20" step="0.1" value="3"></label>
+        <label class="field maker-only">Board thickness (mm)<input id="thick" type="number" min="0.5" max="20" step="0.1" value="3"></label>
       </div>
-      <label class="field">Colour scheme
+      <div class="field"><span>Wood colours</span>
+        <div id="schemeSw" class="swatches" role="radiogroup" aria-label="Wood colours"></div>
+      </div>
+      <label class="field" hidden>Colour scheme
         <select id="scheme">
           <option value="birch-black">Birch on black</option>
           <option value="birch-walnut">Birch on walnut</option>
@@ -149,8 +159,56 @@
         </select>
       </label>
       <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>
+      <div class="pbase lat-only" id="pbaseBox">
+        <label class="check"><input type="checkbox" id="pbOn"> <span class="maker-only"><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span><span class="order-only"><b>Colour 3D-printed base</b> instead of a wooden backer: land, water and parks in colour, showing between the wooden streets</span></label>
+        <button type="button" class="link wood-btn maker-only" id="woodBtn">Make a base for wood you've already cut…</button>
+        <input type="file" id="woodFile" accept=".zip,application/zip" hidden>
+        <div class="wood-note maker-only" id="woodNote" hidden></div>
+        <div id="pbFields">
+          <p class="hint small order-only">Pick a colour for each area. The base is printed to fit your map exactly, and the wooden streets sit on top.</p>
+          <p class="hint small maker-only">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
+          <label class="field maker-only">Printer
+            <select id="pbPrinter"></select>
+          </label>
+          <table class="feat print-feat" id="pbTable"><thead><tr><th>Area</th><th>Colour</th></tr></thead><tbody></tbody></table>
+          <div class="row2">
+            <label class="field">Water
+              <select id="pbWater">
+                <option value="bathy">Sunk to sea-floor depth</option>
+                <option value="flat">Sunk, one level</option>
+                <option value="level">Level with land</option>
+              </select>
+            </label>
+            <label class="field maker-only">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
+          </div>
+          <div class="row2">
+            <label class="field">Buildings
+              <select id="pbBldg">
+                <option value="flat">Flat (colour only)</option>
+                <option value="real">Raised to their real height</option>
+              </select>
+            </label>
+            <label class="field maker-only" id="pbBScaleRow">Height scale (× real)<input id="pbBScale" type="number" min="0.25" max="20" step="0.25"></label>
+          </div>
+          <details class="adv maker-only">
+            <summary>Fit and depth</summary>
+            <div class="row2">
+              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2"></label>
+              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05"></label>
+            </div>
+            <div class="row2" id="pbWaterRow">
+              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
+              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
+            </div>
+            <div class="row2">
+              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2"></label>
+            </div>
+            <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
+          </details>
+        </div>
+      </div>
       <p class="hint" id="layerHint"></p>
-      <div id="topoOpts" class="depth-opts topo-opts topo-only" hidden>
+      <div id="topoOpts" class="depth-opts topo-opts topo-only maker-only" hidden>
         <div class="row2">
           <label class="field">Where to split the heights
             <select id="topoMethod">
@@ -176,8 +234,8 @@
         <p class="hint" id="topoInfo"></p>
         <p class="hint small">Each layer is the land above one height, so higher ground stands on more boards. More layers give a smoother hillside; 8–12 works well. Finer contour lines are scored (blue) between the cut edges. Elevation: AWS Terrain Tiles (SRTM, USGS 3DEP and others).</p>
       </div>
-      <table class="feat" id="featTable"><thead><tr><th></th><th>Feature</th><th>Treatment</th><th title="Also raster-engrave the recessed area so it looks darker">Tint</th></tr></thead><tbody></tbody></table>
-      <div id="depthOpts" class="depth-opts" hidden>
+      <table class="feat" id="featTable"><thead><tr><th></th><th>What’s on your map</th><th>How it looks</th><th class="maker-only" title="Also raster-engrave the recessed area so it looks darker">Tint</th></tr></thead><tbody></tbody></table>
+      <div id="depthOpts" class="depth-opts maker-only" hidden>
         <div class="row2">
           <label class="field">Where to split the depth bands
             <select id="depthMethod">
@@ -200,54 +258,7 @@
         <p class="hint" id="depthInfo"></p>
         <p class="hint small">Depth is measured down from each lake's or sea's own surface. Surveyed depth comes from NOAA's DEM mosaic: the Great Lakes, US coasts and the lakes along them, and GEBCO/ETOPO ocean data worldwide. Most other lakes have no survey, so their bottom is estimated from the shoreline: deepest farthest from shore, down to the lake's known maximum depth (from Wikidata), or the depth you assume.</p>
       </div>
-      <div class="pbase lat-only" id="pbaseBox">
-        <label class="check"><input type="checkbox" id="pbOn"> <span><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span></label>
-        <button type="button" class="link wood-btn" id="woodBtn">Make a base for wood you've already cut…</button>
-        <input type="file" id="woodFile" accept=".zip,application/zip" hidden>
-        <div class="wood-note" id="woodNote" hidden></div>
-        <div id="pbFields">
-          <p class="hint small">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
-          <label class="field">Printer
-            <select id="pbPrinter"></select>
-          </label>
-          <table class="feat print-feat" id="pbTable"><thead><tr><th>Area</th><th>Colour</th></tr></thead><tbody></tbody></table>
-          <div class="row2">
-            <label class="field">Water
-              <select id="pbWater">
-                <option value="bathy">Sunk to sea-floor depth</option>
-                <option value="flat">Sunk, one level</option>
-                <option value="level">Level with land</option>
-              </select>
-            </label>
-            <label class="field">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
-          </div>
-          <div class="row2">
-            <label class="field">Buildings
-              <select id="pbBldg">
-                <option value="flat">Flat (colour only)</option>
-                <option value="real">Raised to their real height</option>
-              </select>
-            </label>
-            <label class="field" id="pbBScaleRow">Height scale (× real)<input id="pbBScale" type="number" min="0.25" max="20" step="0.25"></label>
-          </div>
-          <details class="adv">
-            <summary>Fit and depth</summary>
-            <div class="row2">
-              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2"></label>
-              <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05"></label>
-            </div>
-            <div class="row2" id="pbWaterRow">
-              <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2"></label>
-              <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2"></label>
-            </div>
-            <div class="row2">
-              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2"></label>
-            </div>
-            <p class="hint small">Clearance is the gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</p>
-          </details>
-        </div>
-      </div>
-      <details class="adv">
+      <details class="adv maker-only">
         <summary>Fine-tuning</summary>
         <label class="field">Street width <output id="wsOut">1.0×</output><input id="widthScale" type="range" min="0.5" max="2.5" step="0.05" value="1"></label>
         <label class="field">Smallest detail (mm) <output id="mdOut">0.6</output><input id="minDetail" type="range" min="0" max="2" step="0.1" value="0.6">
@@ -303,7 +314,7 @@
         </div>
         <div class="row2">
           <label class="field">Letter height (mm)<input id="labelSize" type="number" min="2" max="40" step="0.5"></label>
-          <label class="field laser-only">Made by
+          <label class="field laser-only maker-only">Made by
             <select id="labelMode">
               <option value="engrave">Engraving</option>
               <option value="cut">Cutting out (bottom layer shows through)</option>
@@ -333,17 +344,17 @@
 
     <!-- 4. GENERATE -->
     <section class="go">
-      <h2><span class="num">4</span>Make the files</h2>
+      <h2><span class="num">4</span><span class="maker-only">Make the files</span><span class="order-only">Preview and order</span></h2>
       <button type="button" id="genBtn" class="primary">Build preview</button>
       <div id="genBar" class="gen-bar" hidden><i></i></div>
       <div id="status" class="status" aria-live="polite"></div>
       <div id="stats" class="stats" hidden></div>
-      <button type="button" id="dlBtn" class="primary dl" disabled>⬇ Download laser files (.zip)</button>
+      <button type="button" id="dlBtn" class="primary dl maker-only" disabled>⬇ Download laser files (.zip)</button>
       <div id="quote" class="quote" aria-live="polite" hidden></div>
       <button type="button" id="orderBtn" class="order-btn" disabled>Order this map</button>
       <p class="hint small" id="cacheNote" hidden></p>
-      <p class="hint small print-only">The ZIP holds a multi-colour <b>3MF</b> (one part per colour), a single-colour STL, separate STLs, and a <b>START HERE</b> sheet for Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.</p>
-      <p class="hint small laser-only">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
+      <p class="hint small print-only maker-only">The ZIP holds a multi-colour <b>3MF</b> (one part per colour), a single-colour STL, separate STLs, and a <b>START HERE</b> sheet for Bambu Studio, OrcaSlicer, PrusaSlicer and Cura.</p>
+      <p class="hint small laser-only maker-only">The ZIP holds one PDF + SVG per layer (true size, red = cut, blue = score, black = engrave), a preview, and a step-by-step <b>START HERE</b> sheet for the Epilog Software Suite.</p>
     </section>
     <dialog id="thanksDlg" class="thanks-dlg" aria-labelledby="thanksTitle">
       <div class="thanks-mark" aria-hidden="true"><svg viewBox="0 0 26 22"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/></svg></div>
@@ -379,7 +390,7 @@
       <span class="pb-delta" id="pbDelta"></span>
       <b class="pb-total" id="pbTotal"></b>
     </button>
-    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
+    <footer class="credits">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors, via <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>. Search by <a href="https://nominatim.org" target="_blank" rel="noopener">Nominatim</a></footer>
   </aside>
 
   <main class="stage">
@@ -423,6 +434,7 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="js/geom.js"></script>
 <script src="js/osm.js"></script>
+<script src="js/tiles.js"></script>
 <script src="vendor/opentype.min.js"></script>
 <script src="vendor/fonts/fonts.js"></script>
 <script src="js/text.js"></script>
