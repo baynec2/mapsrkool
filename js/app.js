@@ -1471,12 +1471,12 @@
   const SHOP = { thickness: 3, border: 6 };
   function setWho(w, user) {
     if (user && w === st.who) return;
-    if (user && w === 'order') { st.makerKeep = { thickness: st.thickness, border: st.border, labelMode: st.label.mode }; }
+    if (user && w === 'order') { st.makerKeep = { thickness: st.thickness, border: st.border }; }
     if (user && w === 'make' && st.makerKeep) {
-      const k = st.makerKeep; st.thickness = k.thickness; st.border = k.border; st.label.mode = k.labelMode; st.makerKeep = null;
+      const k = st.makerKeep; st.thickness = k.thickness; st.border = k.border; st.makerKeep = null;
     }
     st.who = w;
-    if (w === 'order') { Object.assign(st, SHOP); st.label.mode = 'engrave'; }
+    if (w === 'order') Object.assign(st, SHOP);
     document.body.classList.toggle('who-order', w === 'order');
     document.querySelectorAll('#who button').forEach((b) => { b.classList.toggle('on', b.dataset.v === w); b.setAttribute('aria-checked', b.dataset.v === w); });
     const [l, p] = document.querySelectorAll('#mode button');
