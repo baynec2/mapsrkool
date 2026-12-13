@@ -124,8 +124,8 @@
 </header>
 
 <main>
-  <section class="hero" aria-label="Example maps: Boston, San Diego, Yosemite and Paris">
-    <video class="film on" muted playsinline preload="auto" aria-hidden="true" poster="video/boston-wide-end.webp"></video>
+  <section class="hero" aria-label="Example maps: Lake Placid, Savannah, Angels Landing, Boston, Ann Arbor, San Diego and Paris">
+    <video class="film on" muted playsinline preload="auto" aria-hidden="true" poster="video/placid-wide-end.webp"></video>
     <video class="film" muted playsinline preload="auto" aria-hidden="true"></video>
     <div class="now">
       <p aria-live="polite"></p>
@@ -173,10 +173,13 @@
 // Only the playing film and the next one are loaded.
 (function () {
   const FILMS = [
-    ['boston', 'Boston: square, birch streets on walnut, cut-out title'],
-    ['sandiego', 'San Diego: birch streets on a 3D-printed base, buildings to scale'],
-    ['yosemite', 'Yosemite Valley: square topographic, walnut up to birch, woodburned title'],
-    ['paris', 'Paris: round, birch on navy, raised buildings, cut-out title'],
+    ['placid', 'Lake Placid: the lake’s real depths, the cabin marked'],
+    ['savannah', 'Savannah: a heart where they said yes'],
+    ['angels', 'Angels Landing: a hike, canyon floor to summit'],
+    ['boston', 'Boston: walnut streets on birch'],
+    ['annarbor', 'Ann Arbor: a college campus, maple on navy'],
+    ['sandiego', 'San Diego: a 3D-printed base, buildings to scale'],
+    ['paris', 'Paris: round, birch on navy'],
   ];
   const HOLD = 300; // ms on the finished piece before the next film begins
   const hero = document.querySelector('.hero');

@@ -1,0 +1,714 @@
+{
+ "frames": 240,
+ "base": {
+  "who": "make",
+  "mode": "laser",
+  "units": "in",
+  "W": 304.8,
+  "H": 304.8,
+  "shape": "rect",
+  "border": 8,
+  "thickness": 3,
+  "guides": false,
+  "placeMarks": false,
+  "pins": false
+ },
+ "look": {
+  "exposure": 1.0,
+  "table": "#16283f",
+  "grain": 8,
+  "weave": 4,
+  "pool": 0.16,
+  "tableSize": 24,
+  "shadow": 0.7,
+  "hemi": 0.32,
+  "sun": 2.6,
+  "sunEl": 26,
+  "sunAz": -58,
+  "rim": 0.35,
+  "tableTint": "#a7b6ca",
+  "room": "#050d17"
+ },
+ "films": {
+  "savannah": {
+   "view": {
+    "lat": 32.0752,
+    "lng": -81.0925,
+    "z": 16.65
+   },
+   "settings": {
+    "style": "lattice",
+    "layers": 3,
+    "materials": [
+     "walnut",
+     "birch",
+     "birch"
+    ],
+    "widthScale": 1.4,
+    "label": {
+     "on": true,
+     "title": "Savannah",
+     "subMode": "custom",
+     "sub": "Where we said yes",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    },
+    "icons": [
+     {
+      "id": "h1",
+      "lat": 32.0771,
+      "lng": -81.0924,
+      "type": "heart",
+      "size": 20,
+      "mode": "raised"
+     }
+    ]
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.42,
+      "el": 24,
+      "az": -35,
+      "fov": 30,
+      "t": [
+       0.05,
+       0,
+       0.02
+      ]
+     },
+     {
+      "dist": 2.25,
+      "el": 40,
+      "az": -12,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.525,
+      "el": 26,
+      "az": -35,
+      "fov": 46,
+      "t": [
+       0.05,
+       0,
+       0.02
+      ]
+     },
+     {
+      "dist": 3.49,
+      "el": 44,
+      "az": -12,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   },
+   "on": [
+    "water",
+    "parks",
+    "roads_major",
+    "roads_minor",
+    "roads_service",
+    "rail"
+   ]
+  },
+  "annarbor": {
+   "view": {
+    "lat": 42.277,
+    "lng": -83.7385,
+    "z": 16.55
+   },
+   "on": [
+    "water",
+    "parks",
+    "roads_major",
+    "roads_minor",
+    "roads_service",
+    "rail",
+    "paths",
+    "buildings"
+   ],
+   "settings": {
+    "W": 279.4,
+    "H": 355.6,
+    "style": "lattice",
+    "layers": 3,
+    "materials": [
+     "navy",
+     "maple",
+     "maple"
+    ],
+    "widthScale": 1.3,
+    "label": {
+     "on": true,
+     "title": "Ann Arbor",
+     "subMode": "custom",
+     "sub": "Class of 2019",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    },
+    "icons": [
+     {
+      "id": "s1",
+      "lat": 42.2768,
+      "lng": -83.7382,
+      "type": "star",
+      "size": 16,
+      "mode": "raised"
+     }
+    ]
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.4,
+      "el": 26,
+      "az": 30,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 2.3,
+      "el": 42,
+      "az": 10,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.5,
+      "el": 28,
+      "az": 30,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 3.56,
+      "el": 46,
+      "az": 10,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  },
+  "angels": {
+   "view": {
+    "lat": 37.2695,
+    "lng": -112.948,
+    "z": 15.4
+   },
+   "on": [
+    "water",
+    "roads_major",
+    "roads_minor",
+    "paths"
+   ],
+   "settings": {
+    "W": 406.4,
+    "H": 304.8,
+    "style": "topo",
+    "layers": 10,
+    "materials": [
+     "walnut",
+     "cherry",
+     "cherry",
+     "cherry",
+     "cherry",
+     "maple",
+     "maple",
+     "maple",
+     "maple",
+     "birch"
+    ],
+    "label": {
+     "on": true,
+     "title": "Angels Landing",
+     "subMode": "custom",
+     "sub": "We made it to the top",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    },
+    "icons": [
+     {
+      "id": "s1",
+      "lat": 37.2692,
+      "lng": -112.9477,
+      "type": "star",
+      "size": 18,
+      "mode": "engrave"
+     }
+    ]
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.38,
+      "el": 18,
+      "az": -40,
+      "fov": 30,
+      "t": [
+       0.04,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 2.3,
+      "el": 40,
+      "az": -14,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.475,
+      "el": 20,
+      "az": -40,
+      "fov": 46,
+      "t": [
+       0.04,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 3.56,
+      "el": 44,
+      "az": -14,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  },
+  "placid": {
+   "view": {
+    "lat": 44.314,
+    "lng": -73.979,
+    "z": 13.95
+   },
+   "on": [
+    "water",
+    "roads_major",
+    "roads_minor"
+   ],
+   "modes": {
+    "water": "depth:4"
+   },
+   "settings": {
+    "W": 304.8,
+    "H": 406.4,
+    "style": "topo",
+    "layers": 10,
+    "materials": [
+     "navy",
+     "navy",
+     "blue",
+     "blue",
+     "walnut",
+     "cherry",
+     "cherry",
+     "maple",
+     "maple",
+     "birch"
+    ],
+    "label": {
+     "on": true,
+     "title": "Lake Placid",
+     "subMode": "custom",
+     "sub": "The cabin, every summer",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    },
+    "icons": [
+     {
+      "id": "h1",
+      "lat": 44.315,
+      "lng": -73.964,
+      "type": "house",
+      "size": 22,
+      "mode": "engrave"
+     }
+    ]
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.4,
+      "el": 22,
+      "az": 25,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 2.35,
+      "el": 42,
+      "az": 8,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.5,
+      "el": 24,
+      "az": 25,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "dist": 3.64,
+      "el": 46,
+      "az": 8,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  },
+  "boston": {
+   "view": {
+    "lat": 42.354,
+    "lng": -71.0715,
+    "z": 15.9
+   },
+   "on": [
+    "water",
+    "parks",
+    "roads_major",
+    "roads_minor",
+    "roads_service",
+    "rail"
+   ],
+   "settings": {
+    "style": "lattice",
+    "layers": 4,
+    "materials": [
+     "birch",
+     "walnut",
+     "walnut",
+     "walnut"
+    ],
+    "widthScale": 1.4,
+    "label": {
+     "on": true,
+     "title": "Boston",
+     "subMode": "custom",
+     "sub": "42.3540\u00b0 N \u00b7 71.0715\u00b0 W",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 13,
+     "mode": "cut",
+     "upper": true
+    }
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.4,
+      "el": 22,
+      "az": -25,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.03
+      ]
+     },
+     {
+      "dist": 2.25,
+      "el": 40,
+      "az": -10,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.5,
+      "el": 24,
+      "az": -25,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.03
+      ]
+     },
+     {
+      "dist": 3.49,
+      "el": 44,
+      "az": -10,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  },
+  "paris": {
+   "view": {
+    "lat": 48.8738,
+    "lng": 2.295,
+    "z": 15.5
+   },
+   "on": [
+    "water",
+    "parks",
+    "roads_major",
+    "roads_minor",
+    "roads_service",
+    "rail"
+   ],
+   "settings": {
+    "shape": "circle",
+    "style": "lattice",
+    "layers": 5,
+    "materials": [
+     "navy",
+     "birch",
+     "birch",
+     "birch",
+     "birch"
+    ],
+    "widthScale": 1.3,
+    "label": {
+     "on": true,
+     "title": "Paris",
+     "subMode": "custom",
+     "sub": "48.8738\u00b0 N \u00b7 2.2950\u00b0 E",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    }
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.32,
+      "el": 22,
+      "az": -15,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       -0.02
+      ]
+     },
+     {
+      "dist": 2.0,
+      "el": 44,
+      "az": 10,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.4,
+      "el": 24,
+      "az": -15,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       -0.02
+      ]
+     },
+     {
+      "dist": 3.1,
+      "el": 48,
+      "az": 10,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  },
+  "sandiego": {
+   "view": {
+    "lat": 32.713,
+    "lng": -117.166,
+    "z": 15.4
+   },
+   "on": [
+    "water",
+    "parks",
+    "roads_major",
+    "roads_minor",
+    "roads_service",
+    "rail",
+    "buildings"
+   ],
+   "settings": {
+    "W": 457.2,
+    "H": 304.8,
+    "style": "lattice",
+    "layers": 3,
+    "materials": [
+     "birch",
+     "birch",
+     "birch"
+    ],
+    "widthScale": 1.3,
+    "printBase": {
+     "on": true,
+     "buildings": "real",
+     "water": "flat",
+     "bScale": 1.3
+    },
+    "label": {
+     "on": true,
+     "title": "San Diego",
+     "subMode": "custom",
+     "sub": "32.7130\u00b0 N \u00b7 117.1660\u00b0 W",
+     "showSub": true,
+     "pos": "bottom",
+     "font": "cinzel",
+     "size": 12,
+     "mode": "cut",
+     "upper": true
+    }
+   },
+   "camera": {
+    "wide": [
+     {
+      "dist": 0.3,
+      "el": 20,
+      "az": 40,
+      "fov": 30,
+      "t": [
+       -0.1,
+       0,
+       0.03
+      ]
+     },
+     {
+      "dist": 2.3,
+      "el": 38,
+      "az": 24,
+      "fov": 30,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ],
+    "tall": [
+     {
+      "dist": 0.375,
+      "el": 22,
+      "az": 40,
+      "fov": 46,
+      "t": [
+       -0.1,
+       0,
+       0.03
+      ]
+     },
+     {
+      "dist": 3.56,
+      "el": 42,
+      "az": 24,
+      "fov": 46,
+      "t": [
+       0,
+       0,
+       0.02
+      ]
+     }
+    ]
+   }
+  }
+ }
+}
