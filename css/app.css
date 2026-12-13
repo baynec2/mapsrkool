@@ -392,3 +392,11 @@ html, body { background: radial-gradient(90vw 70vw at 80% 10%, #10243a 0%, var(-
 .outline-search { margin: -2px 0 12px; }
 .outline-search .hint:empty { display: none; }
 .icon-results button.on { border-color: var(--kerf); box-shadow: 0 0 0 2px rgba(226,196,143,.45); }
+
+/* logo on the frame */
+#logoBox { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--field-line); }
+.logo-head { font-size: 13px; font-weight: 600; margin: 0 0 4px; }
+.logo-row { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.logo-row button.link { margin: 0 0 0 auto; }
+.logo-preview { width: 44px; height: 44px; flex: none; border-radius: 6px; background: #e8cfa0; display: grid; place-items: center; }
+.logo-preview svg { width: 36px; height: 36px; }

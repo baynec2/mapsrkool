@@ -109,7 +109,7 @@
     const mapSqft = (Win * Hin) / SQIN_PER_SQFT;
     const boardSqft = ((Win + R.margin_in) * (Hin + R.margin_in)) / SQIN_PER_SQFT;
     const labour = (min) => (min / 60) * R.labour_rate;
-    const icons = Array.isArray(s.icons) ? s.icons.length : 0;
+    const icons = (Array.isArray(s.icons) ? s.icons.length : 0) + (s.logo ? 1 : 0); // a logo on the frame engraves like an icon
     const titled = !!(s.label && s.label.on && (s.label.title || s.label.sub));
     const lines = [];
     let cost = 0;

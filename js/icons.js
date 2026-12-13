@@ -204,6 +204,54 @@
     return all.map((p) => G.fromC(p).map(([u, v]) => [q(u), q(v)]));
   }
 
+  /**
+   * Trace a picture (a logo: PNG, JPG or SVG already drawn on a canvas) into rings in the
+   * unit box, y up, in the same form as ringsFromSVG. The ink is whatever is opaque on a
+   * see-through background, otherwise whatever is darker than the paper; invert swaps
+   * them. Returns null when nothing (or everything) counts as ink.
+   */
+  function ringsFromImage(data, w, h, invert) {
+    const G = root.LMGeom, K = 100, px = new Uint8Array(w * h);
+    let clear = 0, lo = 255, hi = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (data[i * 4 + 3] < 128) clear++;
+      else { const l = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]; lo = Math.min(lo, l); hi = Math.max(hi, l); }
+    }
+    const byAlpha = clear > w * h * 0.04, cut = (lo + hi) / 2;
+    let n = 0;
+    for (let i = 0; i < w * h; i++) {
+      const a = data[i * 4 + 3];
+      // opaque and darker than the middle of the picture's own range; on a see-through
+      // background a one-colour logo (no range to speak of) is all ink
+      const dark = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2] < cut;
+      let ink = a >= 128 && (hi - lo < 24 ? byAlpha : dark);
+      if (invert) ink = !ink;
+      px[i] = ink ? 1 : 0; n += px[i];
+    }
+    if (n < 12 || n > w * h * 0.97) return null;
+    // the ink's own box, so the logo is centred on what is drawn, not on the picture's margins
+    let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[y * w + x]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+    const sz = Math.max(x1 - x0, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const U = (x, y) => [((x - cx) / sz) * K, (-(y - cy) / sz) * K];
+    // one rectangle per run of ink along each row, merged into outlines
+    const rects = [];
+    for (let y = y0; y < y1; y++) {
+      let x = x0;
+      while (x < x1) {
+        if (!px[y * w + x]) { x++; continue; }
+        const s0 = x; while (x < x1 && px[y * w + x]) x++;
+        rects.push(G.toC([U(s0, y), U(x, y), U(x, y + 1), U(s0, y + 1)]));
+      }
+    }
+    let all = G.union(rects);
+    const step = K / sz; // one pixel, in the scaled box
+    all = G.dropSmall(G.clean(all, step * 0.7), step * step * 3);
+    if (!all.length) return null;
+    const q = (v) => Math.round((v / K) * 1e4) / 1e4;
+    return all.map((p) => G.fromC(p).map(([u, v]) => [q(u), q(v)])).filter((r) => r.length >= 3);
+  }
+
   /** Add an icon found online (rings from ringsFromSVG) under its own id, e.g. 'mdi:flask'. */
   function addCustom(id, label, rings) {
     if (!id || !Array.isArray(rings) || !rings.length) return false;
@@ -227,5 +275,5 @@
     return ic.rings.map((r) => 'M' + r.map(([u, v]) => `${((u + 0.5) * 100).toFixed(1)} ${((0.5 - v) * 100).toFixed(1)}`).join('L') + 'Z').join('');
   }
 
-  root.LMIcons = { ICONS, iconRings, iconSVGPath, ringsFromSVG, addCustom, flattenPath };
+  root.LMIcons = { ICONS, iconRings, iconSVGPath, ringsFromSVG, ringsFromImage, addCustom, flattenPath };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -38,6 +38,8 @@
   if (!st.outline || !Array.isArray(st.outline.rings)) st.outline = null; // the custom map outline, from the icon library
   for (const [id, c] of Object.entries(st.customIcons)) LMIcons.addCustom(id, c.label, c.rings);
   st.depth = Object.assign({ method: 'balanced', custom: '', unknown: 'estimate', assumed: '' }, saved.depth || {});
+  // a logo engraved on the frame: rings traced from the picture, and a small copy of the picture (src) to trace again
+  st.logo = Object.assign({ rings: null, src: '', name: '', size: 12, pos: 'bottom-right', invert: false }, saved.logo || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
   const maxLayers = () => (st.style === 'topo' ? 12 : 8);
   if (st.layers > maxLayers()) st.layers = maxLayers();
@@ -71,7 +73,13 @@
   const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
   /** Is this OSM category used by the current mode? */
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
-  let save = () => { try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) { /* ignore */ } scheduleQuote(); };
+  let save = () => {
+    try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e) {
+      // full storage: a logo's picture copy is the only big thing; keep its outline and drop the picture
+      if (st.logo && st.logo.src) { st.logo.src = ''; try { localStorage.setItem(STORE, JSON.stringify(st)); } catch (e2) { /* ignore */ } }
+    }
+    scheduleQuote();
+  };
 
   let raw = null;        // downloaded data: { id, json, bbox (covers the frame + margin), cats: Set, elev }
   const bedFailed = new Set(); // areas NOAA couldn't serve this session: use the terrain tiles instead
@@ -718,6 +726,69 @@
   $('labelMode').addEventListener('change', () => { st.label.mode = $('labelMode').value; labelChanged(); });
   $('labelUpper').addEventListener('change', () => { st.label.upper = $('labelUpper').checked; labelChanged(); });
 
+  // ---------------- logo on the frame ----------------
+  function logoPath(rings) {
+    return rings.map((r) => 'M' + r.map(([u, v]) => `${(u * 100 + 50).toFixed(1)} ${(50 - v * 100).toFixed(1)}`).join('L') + 'Z').join('');
+  }
+  function renderLogoUI(msg) {
+    const L = st.logo, has = !!(L.rings && L.rings.length);
+    $('logoNone').hidden = has; $('logoSet').hidden = !has;
+    if (has) {
+      $('logoPreview').innerHTML = `<svg viewBox="0 0 100 100"><path fill="#5b3b25" fill-rule="evenodd" d="${logoPath(L.rings)}"/></svg>`;
+      $('logoName').textContent = L.name || 'Your logo';
+      $('logoPos').value = L.pos; $('logoSize').value = L.size;
+      $('logoInvert').checked = !!L.invert; $('logoInvert').disabled = !L.src;
+    }
+    $('logoMsg').hidden = !msg; $('logoMsg').textContent = msg || '';
+  }
+  /** Draw a picture file on a small canvas: { canvas, w, h }. */
+  async function logoCanvas(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      let w = img.naturalWidth || 400, h = img.naturalHeight || 400;
+      const k = 384 / Math.max(w, h); w = Math.max(1, Math.round(w * k)); h = Math.max(1, Math.round(h * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      c.getContext('2d').drawImage(img, 0, 0, w, h);
+      return c;
+    } finally { URL.revokeObjectURL(url); }
+  }
+  async function traceLogo(c, invert) {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    return LMIcons.ringsFromImage(d, c.width, c.height, invert);
+  }
+  $('logoAdd').addEventListener('click', () => $('logoFile').click());
+  $('logoFile').addEventListener('change', async () => {
+    const f = $('logoFile').files[0]; $('logoFile').value = '';
+    if (!f) return;
+    if (f.size > 8e6) { renderLogoUI('That picture is too big. Use one under 8 MB.'); return; }
+    try {
+      const c = await logoCanvas(f);
+      const rings = await traceLogo(c, false);
+      if (!rings) { renderLogoUI('Nothing in that picture could be engraved. Try a logo with dark shapes on a plain or see-through background.'); return; }
+      Object.assign(st.logo, { rings, src: c.toDataURL('image/png'), name: f.name.slice(0, 60), invert: false });
+      renderLogoUI(); changed();
+    } catch (e) {
+      console.warn(e);
+      renderLogoUI('That file could not be read as a picture. Use a PNG, JPG or SVG.');
+    }
+  });
+  $('logoRemove').addEventListener('click', () => { Object.assign(st.logo, { rings: null, src: '', name: '', invert: false }); renderLogoUI(); changed(); });
+  $('logoPos').addEventListener('change', () => { st.logo.pos = $('logoPos').value; changed(); });
+  $('logoSize').addEventListener('change', () => { st.logo.size = Math.max(4, Math.min(60, +$('logoSize').value || 12)); renderLogoUI(); changed(); });
+  $('logoInvert').addEventListener('change', async () => {
+    if (!st.logo.src) return;
+    const img = new Image(); img.src = st.logo.src; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const rings = await traceLogo(c, $('logoInvert').checked);
+    if (!rings) { $('logoInvert').checked = st.logo.invert; renderLogoUI('Swapping light and dark leaves nothing to engrave.'); return; }
+    Object.assign(st.logo, { rings, invert: $('logoInvert').checked });
+    renderLogoUI(); changed();
+  });
+
   // ---------------- icons ----------------
   const ICONS = LMIcons.ICONS;
   const iconLayer = L.layerGroup().addTo(map);
@@ -1075,6 +1146,7 @@
       if (s.cats) st.cats = JSON.parse(JSON.stringify(s.cats));
       if (s.depth) st.depth = Object.assign({}, s.depth);
       if (s.label) st.label = Object.assign({}, st.label, s.label);
+      if (s.logo && Array.isArray(s.logo.rings)) st.logo = Object.assign(st.logo, { rings: s.logo.rings, size: s.logo.size, pos: s.logo.pos, src: '', name: 'Logo from the ZIP' });
       for (const [id, c] of Object.entries(s.customIcons || {})) if (LMIcons.addCustom(id, c.label, c.rings)) st.customIcons[id] = c;
       st.icons = (s.icons || []).map((ic, i) => Object.assign({ id: 'z' + i + Date.now().toString(36), lat: ic.lat, lng: ic.lng, type: ic.type, size: ic.size, mode: ic.mode },
         ic.type === 'text' ? { text: ic.text || '', font: ic.font || 'oswald', angle: ic.angle || 0 } : {}));
@@ -1091,7 +1163,7 @@
       showTab('map');
       map.fitBounds([[meta.bbox.s, meta.bbox.w], [meta.bbox.n, meta.bbox.e]], { padding: [46, 46], animate: false });
       fittingWood = false;
-      save(); syncSizeInputs(); renderLayerUI(); renderLabelUI(); renderIcons(); renderPrintUI(); renderWoodNote(); drawFrame();
+      save(); syncSizeInputs(); renderLayerUI(); renderLabelUI(); renderLogoUI(); renderIcons(); renderPrintUI(); renderWoodNote(); drawFrame();
       setStatus(`Loaded the wood from ${file.name}. Building the base…`);
       await run(true);
     } catch (err) {
@@ -1153,6 +1225,7 @@
       printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
       mmPerM: cur && cur.bbox ? st.W / widthMetres(cur.bbox) : null,
       customIcons: Object.fromEntries(st.icons.filter((ic) => st.customIcons[ic.type]).map((ic) => [ic.type, st.customIcons[ic.type]])),
+      logo: st.logo.rings ? { rings: st.logo.rings, size: st.logo.size, pos: st.logo.pos } : null,
     };
   }
   /** settingsForBuild plus the already-cut wood, kept out of settings.json (non-enumerable). */
@@ -1803,6 +1876,7 @@
     const nI = (s.icons || []).filter((i) => i.type !== 'text').length, texts = (s.icons || []).filter((i) => i.type === 'text');
     if (nI) out.push(`Icons: ${nI}`);
     if (texts.length) out.push(`Text: ${texts.map((t) => `“${t.text}”`).join(', ')}`);
+    if (s.logo && s.logo.rings) out.push(`Logo: engraved on the frame, ${s.logo.pos.replace('-', ' ')}, ${s.logo.size} mm tall`);
     if (s.label && s.label.on && s.label.title) out.push(`Title: “${s.label.title}”${s.label.showSub && s.label.sub ? ` / “${s.label.sub}”` : ''}`);
     return out.join('\n');
   }
@@ -1831,7 +1905,7 @@
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
   function quoteSettings() {
     if (st.mode === 'print') return { kind: 'print', W: st.W, H: st.H, print: st.print, label: resolvedLabel(cur && cur.center), icons: st.print.on.icons ? st.icons : [] };
-    return Object.assign(settingsForBuild(), { icons: st.icons });
+    return Object.assign(settingsForBuild(), { icons: st.icons, logo: st.logo.rings ? { pos: st.logo.pos } : null });
   }
   async function refreshQuote() {
     const seq = ++quoteSeq;
@@ -1994,8 +2068,10 @@
       case 'size': { const w = units(st.W), h = units(st.H).replace(/ (in|mm)$/, ''); return `${w.replace(/ (in|mm)$/, '')} × ${h} ${st.units} · ${SHAPES[st.shape] || st.shape}`; }
       case 'layers': { const sc = currentScheme(); return `${cap1(STYLES[st.style])} · ${st.layers} layer${st.layers === 1 ? '' : 's'} · ${printedBase() ? 'colour printed base' : sc === 'custom' ? 'your own woods' : LMExport.SCHEMES[sc].name.replace(/\s*\(.*\)/, '').toLowerCase()}`; }
       case 'print': return `${st.print.terrain ? 'With hills' : 'Flat'} · buildings ×${st.print.bScale}`;
-      case 'title': { if (!st.label.on) return 'No title'; const t = resolvedLabel(cur && cur.center).title || (place || '').split(',')[0];
-        return `${t ? `“${t}”` : 'The place name'} on the ${st.label.pos === 'top' ? 'top' : 'bottom'} edge`; }
+      case 'title': { const lg = st.mode !== 'print' && st.logo.rings ? ', with a logo' : '';
+        if (!st.label.on) return lg ? 'A logo, no title' : 'No title';
+        const t = resolvedLabel(cur && cur.center).title || (place || '').split(',')[0];
+        return `${t ? `“${t}”` : 'The place name'} on the ${st.label.pos === 'top' ? 'top' : 'bottom'} edge${lg}`; }
       case 'icons': return st.icons.length ? `${st.icons.length} marked place${st.icons.length === 1 ? '' : 's'}` : 'None yet';
     }
     return '';
@@ -2054,6 +2130,7 @@
   renderLayerUI();
   ovCenter = areaInfo().center;
   renderLabelUI();
+  renderLogoUI();
   drawFrame();
   renderIcons();
   // The homepage's buttons open the maker as a buyer (?mode=order) or a maker (?mode=diy);

@@ -318,6 +318,7 @@
     const text = root.LMText ? root.LMText.geometry(s) : { paths: [], warnings: [] };
     warnings.push(...text.warnings);
     const textCut = text.paths.length && s.label.mode === 'cut' && N >= 2;
+    const logo = logoGeometry(s, text.paths, warnings);
     if (textCut) for (let k = 2; k <= N; k++) boards[k] = G.difference(boards[k], text.paths);
     // wood that was already cut (read back from an earlier ZIP): use it exactly as cut
     const wood = lattice && s.wood ? s.wood : null;
@@ -362,6 +363,7 @@
       }
       if (icons.engrave.length) eng = eng.concat(G.intersect(icons.engrave, mapVisible));
       if (text.paths.length && !textCut) eng = eng.concat(G.intersect(text.paths, visible));
+      if (logo.length) eng = eng.concat(G.intersect(logo, visible));
       const marks = marksFor(k);
       if (marks.paths.length) eng = eng.concat(marks.paths);
       eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
@@ -433,6 +435,35 @@
       if (g.length) out.push({ g, h: hs[i] || 8 });
     });
     return out;
+  }
+
+  /**
+   * A logo engraved on the frame: s.logo = { rings (unit box, y up), size (mm tall), pos }.
+   * pos is 'bottom-right', 'bottom-left', 'top-right' or 'top-left': the logo sits in that
+   * edge's border, lined up with the map's side edge, and shrinks to fit the border.
+   */
+  function logoGeometry(s, textPaths, warnings) {
+    const L = s.logo;
+    if (!L || !Array.isArray(L.rings) || !L.rings.length) return [];
+    if (s.shape !== 'rect') { warnings.push('A logo on the frame needs a rectangular map.'); return []; }
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const r of L.rings) for (const [u, v] of r) { u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const bd = root.LMText ? root.LMText.bands(s) : { top: s.border, bottom: s.border };
+    const top = /^top/.test(L.pos), right = !/left$/.test(L.pos);
+    const band = top ? bd.top : bd.bottom;
+    const pad = Math.max(1, band * 0.14);
+    const want = Math.max(2, +L.size || 12), room = band - 2 * pad;
+    if (room < 3) { warnings.push('There is no room on the frame for the logo. Widen the border, or put the title on that edge.'); return []; }
+    const h = Math.min(want, room), k = h / (v1 - v0), w = (u1 - u0) * k;
+    if (h < want - 0.05) warnings.push(`The logo was made ${h.toFixed(1)} mm tall to fit the border.`);
+    const side = Math.max(4, s.border || 0);
+    const x0 = right ? s.W - side - w : side, y0 = top ? s.H - band + (band - h) / 2 : (band - h) / 2;
+    const rings = L.rings.map((r) => G.toC(r.map(([u, v]) => [x0 + (u - u0) * k, y0 + (v - v0) * k])));
+    const geom = G.intersect(G.union(rings), G.rect(0, 0, s.W, s.H));
+    if (textPaths && textPaths.length && G.intersect(G.rect(x0 - 2, y0 - 1, x0 + w + 2, y0 + h + 1), textPaths).length) {
+      warnings.push('The logo runs into the title. Make the title smaller or move the logo to the other corner.');
+    }
+    return geom;
   }
 
   /**

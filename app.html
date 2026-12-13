@@ -344,6 +344,30 @@
         <label class="check"><input type="checkbox" id="labelUpper"> ALL CAPS</label>
         <p class="hint small">The border widens on that edge to fit the text; the map frame shows exactly where it goes.</p>
       </div>
+      <div class="laser-only" id="logoBox">
+        <h3 class="logo-head">Logo on the frame</h3>
+        <p class="hint small">Engrave a logo, crest or monogram in a corner of the frame. A PNG, JPG or SVG with a plain or see-through background works best; the dark parts are engraved.</p>
+        <div id="logoNone">
+          <button type="button" id="logoAdd">＋ Add a logo</button>
+          <input id="logoFile" type="file" accept=".png,.jpg,.jpeg,.webp,.svg,image/png,image/jpeg,image/webp,image/svg+xml" hidden>
+        </div>
+        <div id="logoSet" hidden>
+          <div class="logo-row"><span id="logoPreview" class="logo-preview" aria-hidden="true"></span><span id="logoName" class="small"></span><button type="button" class="link" id="logoRemove">Remove</button></div>
+          <div class="row2">
+            <label class="field">Corner
+              <select id="logoPos">
+                <option value="bottom-right">Bottom right</option>
+                <option value="bottom-left">Bottom left</option>
+                <option value="top-right">Top right</option>
+                <option value="top-left">Top left</option>
+              </select>
+            </label>
+            <label class="field">Height (mm)<input id="logoSize" type="number" min="4" max="60" step="1"></label>
+          </div>
+          <label class="check"><input type="checkbox" id="logoInvert"> Engrave the light parts instead</label>
+        </div>
+        <p class="hint small" id="logoMsg" hidden></p>
+      </div>
     </section>
 
     <!-- ICONS -->
