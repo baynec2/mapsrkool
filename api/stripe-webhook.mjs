@@ -14,7 +14,7 @@
  */
 import lib from './_lib.js';
 
-const { stripe, webhookSecret, paymentsReady, sendEmail, ownerAddresses, esc, loadShop, forgetOpenCount } = lib;
+const { stripe, webhookSecrets, paymentsReady, sendEmail, ownerAddresses, esc, loadShop, forgetOpenCount } = lib;
 
 const money = (cents, cur) => `${(cents / 100).toFixed(2)} ${String(cur || 'usd').toUpperCase()}`;
 
@@ -62,16 +62,15 @@ ${status === 'held' ? `<p><b>Accept or decline it in /admin within ${shop.confir
 }
 
 export async function POST(request) {
-  const secret = webhookSecret();
-  if (!secret || !paymentsReady()) return new Response('Webhook not configured', { status: 503 });
+  const secrets = paymentsReady() ? await webhookSecrets() : [];
+  if (!secrets.length) return new Response('Webhook not configured', { status: 503 });
   const sig = request.headers.get('stripe-signature');
   const body = await request.text();
-  let event;
-  try {
-    event = stripe().webhooks.constructEvent(body, sig, secret);
-  } catch (e) {
-    return new Response('Bad signature', { status: 400 });
+  let event = null;
+  for (const secret of secrets) {
+    try { event = stripe().webhooks.constructEvent(body, sig, secret); break; } catch (e) { /* try the next */ }
   }
+  if (!event) return new Response('Bad signature', { status: 400 });
   try {
     const s = event.data.object;
     if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {

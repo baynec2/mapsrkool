@@ -100,13 +100,57 @@ async function stripeCheck(host) {
   let value;
   try {
     const list = await stripe().webhookEndpoints.list({ limit: 100 });
-    const hook = list.data.find((w) => w.url === `https://${host}/api/stripe-webhook`);
+    const hook = list.data.find((w) => sameHook(w.url, `https://${host}/api/stripe-webhook`));
     value = { ok: true, hook: hook ? hook.status : null };
   } catch (e) {
     value = { ok: false, error: e.message };
   }
   checked = { at: Date.now(), value };
   return value;
+}
+
+// ---------- the webhook, set up from the admin page ----------
+// The site registers its own webhook with Stripe and keeps the signing secret in private storage,
+// so nobody has to copy secrets between dashboards. A secret in the environment still works too.
+const HOOK_EVENTS = ['checkout.session.completed', 'checkout.session.async_payment_succeeded', 'checkout.session.async_payment_failed'];
+const hookPath = () => `settings/stripe-webhook-${stripeMode()}.json`;
+let hookCache = null;
+async function storedHook() {
+  if (!blobReady()) return null;
+  if (hookCache && Date.now() - hookCache.at < 60e3) return hookCache.value;
+  let value = null;
+  try {
+    const { get } = require('@vercel/blob');
+    const r = await get(hookPath(), { access: 'private', useCache: false });
+    if (r && r.statusCode === 200 && r.stream) value = JSON.parse(await new Response(r.stream).text());
+  } catch (e) { /* none saved yet */ }
+  hookCache = { at: Date.now(), value };
+  return value;
+}
+/** Every signing secret a genuine Stripe event might be signed with. */
+async function webhookSecrets() {
+  const out = [];
+  const h = await storedHook();
+  if (h && h.secret) out.push(h.secret);
+  const env = webhookSecret();
+  if (/^whsec_/.test(env)) out.push(env);
+  return out;
+}
+const sameHook = (a, b) => a.replace(/\/+$/, '').replace('://www.', '://') === b;
+async function setupWebhook(host) {
+  if (!paymentsReady()) throw Object.assign(new Error('Stripe isn’t connected.'), { status: 503 });
+  if (!blobReady()) throw Object.assign(new Error('Storage isn’t connected, so the webhook secret can’t be kept.'), { status: 503 });
+  const url = `https://${host}/api/stripe-webhook`;
+  const s = stripe();
+  // replace any earlier webhook for this site (its secret may not be the one we have)
+  const list = await s.webhookEndpoints.list({ limit: 100 });
+  for (const w of list.data) if (sameHook(w.url, url)) await s.webhookEndpoints.del(w.id);
+  const w = await s.webhookEndpoints.create({ url, description: 'mapsrkool orders', enabled_events: HOOK_EVENTS });
+  const { put } = require('@vercel/blob');
+  await put(hookPath(), JSON.stringify({ id: w.id, url, secret: w.secret, createdAt: new Date().toISOString() }),
+    { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+  hookCache = null; checked = null;
+  return { id: w.id, url };
 }
 
 // ---------- shop settings: taking orders or not ----------
@@ -173,4 +217,4 @@ const forgetOpenCount = () => { openCache = null; };
 
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount, stripeMode, stripeCheck, webhookSecret };
+module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount, stripeMode, stripeCheck, webhookSecret, webhookSecrets, setupWebhook };

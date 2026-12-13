@@ -4,12 +4,12 @@
  *   PUT  { rates } → saves them (Vercel Blob) and returns the same as GET
  */
 'use strict';
-const { LMPrice, loadRates, saveRates, isAdmin, paymentsReady, stripeMode, stripeCheck, webhookSecret } = require('./_lib');
+const { LMPrice, loadRates, saveRates, isAdmin, paymentsReady, stripeMode, stripeCheck, webhookSecrets, setupWebhook } = require('./_lib');
 
 let host = 'mapsrkool.com';
 const view = async (r) => ({
   rates: r.rates, saved: r.saved, defaults: LMPrice.DEFAULTS, updatedAt: r.updatedAt, storage: r.storage,
-  payments: paymentsReady(), stripeMode: stripeMode(), stripe: await stripeCheck(host), webhook: !!webhookSecret(),
+  payments: paymentsReady(), stripeMode: stripeMode(), stripe: await stripeCheck(host), webhook: (await webhookSecrets()).length > 0,
   email: !!(process.env.RESEND_API_KEY && process.env.ORDER_TO),
 });
 
@@ -27,10 +27,18 @@ module.exports = async function handler(req, res) {
       if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
       return res.status(200).json(await view(await saveRates(b && b.rates)));
     }
-    res.setHeader('Allow', 'GET, PUT');
+    if (req.method === 'POST') { // { action: 'setupWebhook' }: register this site's webhook with Stripe
+      let b = req.body;
+      if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
+      if (!b || b.action !== 'setupWebhook') return res.status(400).json({ error: 'Unknown action.' });
+      if (process.env.VERCEL_ENV !== 'production') return res.status(400).json({ error: 'Set up the webhook from the live site (mapsrkool.com/admin): Stripe can’t reach test sites.' });
+      await setupWebhook(host);
+      return res.status(200).json(await view(await loadRates(true)));
+    }
+    res.setHeader('Allow', 'GET, PUT, POST');
     return res.status(405).json({ error: 'Use GET or PUT.' });
   } catch (e) {
     console.error('rates', e);
-    return res.status(e.status || 500).json({ error: e.status ? e.message : 'Something went wrong saving the prices.' });
+    return res.status(e.status || 500).json({ error: e.status ? e.message : e.type && /Stripe/.test(e.type) ? `Stripe: ${e.message}` : 'Something went wrong saving the prices.' });
   }
 };

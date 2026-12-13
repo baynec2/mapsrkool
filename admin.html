@@ -43,6 +43,10 @@
   .setup li { font-size: 13px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); color: var(--ink-2); }
   .setup li::before { content: "○ "; color: var(--muted); }
   .setup li.on { color: var(--ink); }
+  .setup li.act { padding: 0; border: 0; background: none; }
+  .setup li.act::before { content: none; }
+  .setup li.act button { font: inherit; font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 999px; border: 0; background: var(--kerf); color: #2a1d10; cursor: pointer; }
+  .setup li.act button:disabled { opacity: .6; cursor: default; }
   .setup li.on::before { content: "● "; color: var(--ok); }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start; }
@@ -205,6 +209,15 @@
       [server.email, 'Order emails set up', 'Order emails not set up (Resend)'],
     ];
     $('setup').innerHTML = items.map(([on, yes, no]) => `<li class="${on ? 'on' : ''}">${esc(on ? yes : no)}</li>`).join('');
+    const hookOk = items[2][0];
+    if (!hookOk && server.storage && server.stripe && server.stripe.ok) {
+      $('setup').insertAdjacentHTML('beforeend', '<li class="act"><button type="button" id="hookBtn">Set up the webhook for me</button></li>');
+      $('hookBtn').onclick = async () => {
+        const b = $('hookBtn'); b.disabled = true; b.textContent = 'Setting up…';
+        try { server = await api('POST', { action: 'setupWebhook' }); renderSetup(); }
+        catch (e) { b.disabled = false; b.textContent = 'Set up the webhook for me'; alert(e.message); }
+      };
+    }
   }
 
   function renderGroups() {
