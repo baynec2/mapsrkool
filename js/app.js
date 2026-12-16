@@ -2065,7 +2065,10 @@
   // is checked on the server; the browser's password manager can remember it.
   const MAKER_KEY = 'mapsrkool.maker';
   let maker = false;
-  try { maker = new URLSearchParams(location.search).has('maker') || localStorage.getItem(MAKER_KEY) === '1'; } catch (e) { /* storage blocked */ }
+  try {
+    maker = new URLSearchParams(location.search).has('maker') || localStorage.getItem(MAKER_KEY) === '1';
+    if (maker) localStorage.setItem(MAKER_KEY, '1'); // remembered on this browser after one visit with ?maker
+  } catch (e) { /* storage blocked */ }
   function renderQuote() {
     const q = lastQuote, el = $('quote');
     renderPriceBar(q);
