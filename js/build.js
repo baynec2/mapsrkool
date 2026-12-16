@@ -559,10 +559,13 @@
     const water = wb && geom.water && geom.water.length ? G.intersect(geom.water, inner) : [];
     function landBoard(sits) {
       let w = water;
-      if (sits.length && w.length) w = G.difference(w, G.offset(sits, 0.3, 'miter'));
-      let land = G.opening(G.difference(frame, w), s.minDetail / 2);
+      const under = sits.length && w.length ? G.offset(sits, 0.3, 'miter') : [];
+      if (under.length) w = G.difference(w, under);
+      let land = G.clean(G.opening(G.difference(frame, w), s.minDetail / 2), 0.01);
       if (rim.length) land = G.union(land, rim);
-      return G.dropSmall(G.clean(land, 0.01), minArea);
+      // small bits of land go, unless something stands on them (a small icon's head out on the water)
+      const big = G.dropSmall(land, minArea);
+      return under.length ? G.union(big, G.dropSmall(G.intersect(land, under), 0.5)) : big;
     }
     if (!Object.keys(geom).some((c) => levelOf(c) !== null) && !icons.solid.length) {
       warnings.push('No streets are set to be raised, so there is no lattice. Give the road rows a layer.');
@@ -592,10 +595,11 @@
       board = keepConnected(G.clean(board, 0.01), s.looseMin == null ? 60 : s.looseMin);
       board = G.dropSmall(board, minArea);
       if (own.length) {
-        // icons were placed on purpose: keep their small parts (a head, a dot) down to the 3 mm² floor
-        let b = G.opening(G.intersect(G.union(own), inner), r);
+        // icons were placed on purpose: keep their small parts (a head, a dot) down to about 1 mm across,
+        // still cuttable, rather than the smallest-detail size that streets use
+        let b = G.opening(G.intersect(G.union(own), inner), Math.min(r, 0.3));
         if (k > 1) b = G.intersect(b, boards[k - 1]);
-        b = G.dropSmall(G.clean(b, 0.01), Math.min(minArea, 3));
+        b = G.dropSmall(G.clean(b, 0.01), Math.min(minArea, 0.8));
         if (b.length) board = G.union(board, b);
       }
       boards.push(board);
