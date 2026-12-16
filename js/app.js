@@ -885,16 +885,17 @@
     }
     return o.map(([v, l]) => `<option value="${v}" ${String(ic.mode) === v ? 'selected' : ''}>${l}</option>`).join('');
   }
-  /** The "on a solid outline" checkbox: lattice icons with a lattice layer below their top. */
+  /** Lattice icon options: a gap to the streets, and a solid outline (needs a lattice layer below its top). */
   function outlineToggle(ic) {
     if (st.mode === 'print' || st.style !== 'lattice' || ic.mode === 'engrave') return '';
     const top = ic.mode === 'raised' ? st.layers : +ic.mode;
-    if (!(top > latLo())) return '';
-    return `<label class="ic-outline" title="The layers under the top are cut as one solid shape, a little wider than the ${ic.type === 'text' ? 'text' : 'icon'}, so it holds together. Loose bits on top glue onto it, with engraved marks to place them."><input type="checkbox" ${ic.outline ? 'checked' : ''}> On a solid outline (holds together as one piece)</label>`;
+    if (!(top > latLo())) return `<div class="ic-opts"><label class="ic-gap" title="Cut the streets back around it, so it stands on its own instead of merging into the roads."><input type="checkbox" ${ic.gap !== false ? 'checked' : ''}> Clear the streets around it</label></div>`;
+    return `<div class="ic-opts"><label class="ic-gap" title="Cut the streets back around it, so it stands on its own instead of merging into the roads."><input type="checkbox" ${ic.gap !== false ? 'checked' : ''}> Clear the streets around it</label><label class="ic-outline" title="The layers under the top are cut as one solid shape, a little wider than the ${ic.type === 'text' ? 'text' : 'icon'}, so it holds together. Loose bits on top glue onto it, with engraved marks to place them."><input type="checkbox" ${ic.outline ? 'checked' : ''}> On a solid outline (holds together as one piece)</label></div>`;
   }
   function wireOutline(row, ic) {
-    const cb = row.querySelector('.ic-outline input');
+    const cb = row.querySelector('.ic-outline input'), gp = row.querySelector('.ic-gap input');
     if (cb) cb.onchange = () => { ic.outline = cb.checked; changed(); };
+    if (gp) gp.onchange = () => { ic.gap = gp.checked; changed(); };
   }
   function normaliseIconModes() {
     for (const ic of st.icons) {
@@ -1052,7 +1053,7 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) { nextType = null; setPlacing(false); } });
   /** What the build needs to know about an icon or text label at (x, y) mm. */
-  const markOut = (ic, x, y) => Object.assign({ type: ic.type, size: ic.size, mode: ic.mode, outline: !!ic.outline, lat: ic.lat, lng: ic.lng, x, y },
+  const markOut = (ic, x, y) => Object.assign({ type: ic.type, size: ic.size, mode: ic.mode, outline: !!ic.outline, gap: ic.gap !== false, lat: ic.lat, lng: ic.lng, x, y },
     ic.type === 'text' ? { text: ic.text, font: ic.font, angle: ic.angle || 0 } : {});
 
   // search thousands of solid icons online (Iconify); the picked shape is kept in st.customIcons

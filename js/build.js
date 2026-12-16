@@ -525,7 +525,7 @@
         // lattice: icons are solid wood pieces joined into the street network
         if (mode === 'engrave') { out.engrave = out.engrave.concat(geom); if (ic.type === 'text') out.engraveText = out.engraveText.concat(geom); }
         else out.solid.push({ level: mode === 'raised' ? N : Math.max(N >= 2 ? 2 : 1, Math.min(+mode, N)), geom,
-          base: ic.outline ? silhouette(geom, ic.size, Math.max(1.5, s.minStrip || 1.2)) : null });
+          base: ic.outline ? silhouette(geom, ic.size, Math.max(1.5, s.minStrip || 1.2)) : null, gap: ic.gap !== false });
         continue;
       }
       if (N === 1 && mode !== 'engrave') mode = 'engrave';
@@ -567,6 +567,10 @@
       const big = G.dropSmall(land, minArea);
       return under.length ? G.union(big, G.dropSmall(G.intersect(land, under), 0.5)) : big;
     }
+    // icons with a gap: the streets (and buildings) are cut back around them, up to the icon's top layer,
+    // so the darker wood below shows in a ring and the icon reads on its own
+    const gapW = Math.max(1.5, s.minStrip || 1.2);
+    const clears = icons.solid.filter((ic) => ic.gap).map((ic) => ({ level: ic.level, geom: G.offset(ic.base || ic.geom, gapW, 'round') }));
     if (!Object.keys(geom).some((c) => levelOf(c) !== null) && !icons.solid.length) {
       warnings.push('No streets are set to be raised, so there is no lattice. Give the road rows a layer.');
     }
@@ -581,11 +585,15 @@
         boards.push(landBoard(streets.length ? G.union(streets) : []));
         continue;
       }
-      let mat = [], own = []; // buildings and icons stand on their own, so the loose-bits rule doesn't apply to them
+      let mat = [], own = [], bld = []; // buildings and icons stand on their own, so the loose-bits rule doesn't apply to them
       for (const cat of Object.keys(geom)) {
         const L = levelOf(cat);
-        if (L !== null && L >= k) (cat === 'buildings' ? own : mat).push(...geom[cat]);
+        if (L !== null && L >= k) (cat === 'buildings' ? bld : mat).push(...geom[cat]);
       }
+      const clear = clears.filter((c) => c.level >= k).flatMap((c) => c.geom);
+      const cu = clear.length ? G.union(clear) : null;
+      if (cu && bld.length) bld = G.difference(G.union(bld), cu);
+      own.push(...bld);
       // an icon on a solid outline: the outline on the layers below its top, the icon itself on top
       for (const ic of icons.solid) if (ic.level >= k) own.push(...(ic.base && k < ic.level ? ic.base : ic.geom));
       const r = Math.min(s.minDetail / 2, (s.minStrip || 1.2) * 0.35);
@@ -593,6 +601,8 @@
       let board = rim.length ? G.union(mat, rim) : mat;
       if (k > 1) board = G.intersect(board, boards[k - 1]);
       board = keepConnected(G.clean(board, 0.01), s.looseMin == null ? 60 : s.looseMin);
+      // the gaps around icons come after the loose-bits rule: a street they cut off becomes its own piece, glued down
+      if (cu) board = G.difference(board, rim.length ? G.difference(cu, rim) : cu);
       board = G.dropSmall(board, minArea);
       if (own.length) {
         // icons were placed on purpose: keep their small parts (a head, a dot) down to about 1 mm across,
