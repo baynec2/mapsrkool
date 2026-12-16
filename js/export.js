@@ -28,9 +28,11 @@
     const tag = N === 1 ? 'single' : n === 1 ? 'bottom' : n === N ? 'top' : 'middle';
     return `Layer-${n}-of-${N}_${tag}`;
   }
-  function layerRole(n, N, style) {
+  function layerRole(n, N, style, wb) {
     if (style === 'lattice') {
       if (N === 1) return 'The street lattice — one connected cut-out of the streets.';
+      if (wb && n === 1) return 'The water: a solid board, showing wherever the land layer is cut away. Paint or stain it before gluing.';
+      if (wb && n === 2) return 'The land: the backer with the water cut out, so the water sits a layer below the shore. Strips under bridges are kept so they cross the water.';
       if (n === 1) return 'Backer board. Paint or stain it before gluing (the streets sit on top of it).';
       if (n === N) return 'Top of the street lattice — the most important roads, standing tallest.';
       return 'Street lattice layer.';
@@ -320,7 +322,7 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
     const nT = base.tiles.length, z = base.z, P = base.settings;
     const tileRows = (files.base || []).map(({ tile, mf }) => `<tr><td><b>${tile.n}</b></td><td><code>${mf}</code></td><td>${f3(tile.bbox.x1 - tile.bbox.x0)} × ${f3(tile.bbox.y1 - tile.bbox.y0)} mm${nT > 1 ? `, column ${tile.col}, row ${tile.row} (from the bottom left)` : ''}</td></tr>`).join('');
     return `<h2>Printing the buildings</h2>
-<p>Layer 1 is wood, with ${base.count} window${base.count === 1 ? '' : 's'} cut through it where the buildings are. The buildings are printed standing on a thin sheet that goes under layer 1: they come up through the windows and stand at their real height above the wood${P.bScale && +P.bScale !== 1 ? ` (× ${+P.bScale})` : ''}. Buildings that touch, or stand too close to leave a strong strip of wood between them, share a window; ones too small to cut cleanly are left out${base.kept < 1 ? ` (${Math.round(base.kept * 100)}% of the buildings' area made it in)` : ''}.</p>
+<p>${base.below > 1 ? `Layers 1–${base.below} are wood, with ${base.count} window${base.count === 1 ? '' : 's'} cut through them` : `Layer 1 is wood, with ${base.count} window${base.count === 1 ? '' : 's'} cut through it`} where the buildings are. The buildings are printed standing on a thin sheet that goes under layer 1: they come up through the windows and stand at their real height above the wood${P.bScale && +P.bScale !== 1 ? ` (× ${+P.bScale})` : ''}. Buildings that touch, or stand too close to leave a strong strip of wood between them, share a window; ones too small to cut cleanly are left out${base.kept < 1 ? ` (${Math.round(base.kept * 100)}% of the buildings' area made it in)` : ''}.</p>
 <table><tr><th>Piece</th><th>File</th><th>Size</th></tr>${tileRows}</table>
 ${nT > 1 ? `<p>The sheet is bigger than your printer, so it is split into ${nT} pieces along seams that steer around the buildings. <code>print/buildings-layout.svg</code> shows where each goes.</p><div class="preview"><img src="print/buildings-layout.svg" style="width:100%" alt="layout of the building pieces"></div>` : ''}
 <ol>
@@ -336,6 +338,7 @@ ${nT > 1 ? `<p>The sheet is bigger than your printer, so it is split into ${nT} 
     const base = result.base;
     const insert = !!base && base.kind === 'buildings';
     const plate = !!base && !insert;
+    const wbase = !!(root.LMBuild && root.LMBuild.waterBase(s));
     const first = plate ? 2 : 1; // first laser-cut layer
     const rows = result.layers.map((l) => {
       if (l.printed && base) return `<tr><td><b>1</b></td><td><code>print/</code></td><td>3D-printed base in colour${base.tiles.length > 1 ? `, in ${base.tiles.length} tiles` : ''}. See <i>Printing the base</i> below.</td><td>3D print</td></tr>`;
@@ -344,12 +347,14 @@ ${nT > 1 ? `<p>The sheet is bigger than your printer, so it is split into ${nT} 
       if (l.engrave.length) ops.push('<span class="k">Engrave</span>');
       if (l.score.length) ops.push('<span class="s">Score</span>');
       ops.push('<span class="c">Cut</span>');
-      return `<tr><td><b>${l.n}</b></td><td><code>${name}.pdf</code><br><code>${name}.svg</code></td><td>${esc(layerRole(l.n, N, s.style))}${l.pieces > 1 ? ` <br><small>${l.pieces} separate pieces — keep them in place on the bed, then glue.</small>` : ''}${l.marks ? ` <br><small>The dark engraved patches show where the ${l.marks} loose piece${l.marks === 1 ? '' : 's'} of layer ${l.n + 1} go.</small>` : ''}</td><td>${ops.join(' → ')}</td></tr>`;
+      return `<tr><td><b>${l.n}</b></td><td><code>${name}.pdf</code><br><code>${name}.svg</code></td><td>${esc(layerRole(l.n, N, s.style, root.LMBuild && root.LMBuild.waterBase(s)))}${l.pieces > 1 ? ` <br><small>${l.pieces} separate pieces — keep them in place on the bed, then glue.</small>` : ''}${l.marks ? ` <br><small>The dark engraved patches show where the ${l.marks} loose piece${l.marks === 1 ? '' : 's'} of layer ${l.n + 1} go.</small>` : ''}</td><td>${ops.join(' → ')}</td></tr>`;
     }).join('');
     const catRows = Object.entries(s.cats).filter(([, c]) => c.on && c.mode !== 'off').map(([k, c]) => {
       const lab = (root.LMOsm.CATEGORIES.find((x) => x.key === k) || { label: k }).label;
       let how;
-      if (c.mode === 'engrave') how = 'Engraved on the surface';
+      const lo = s.style === 'lattice' && root.LMBuild && root.LMBuild.waterBase(s) ? 3 : N >= 2 ? 2 : 1; // first lattice layer
+      if (c.mode === 'base') how = 'Its own layer at the bottom (layer 1), showing through the land on layer 2';
+      else if (c.mode === 'engrave') how = 'Engraved on the surface';
       else if (typeof c.mode === 'string' && c.mode.startsWith('depth:')) {
         const T = Math.min(+c.mode.slice(6), N - 1), di = result.depthInfo || { thresholds: [] };
         const t = di.thresholds;
@@ -360,7 +365,7 @@ ${nT > 1 ? `<p>The sheet is bigger than your printer, so it is split into ${nT} 
           how += '<br><small>' + di.lakes.map((L) => `${esc(L.name || (L.sea ? 'Sea' : 'Unnamed water'))}: ${L.how === 'surveyed' ? `surveyed depth (${L.src === 'noaa' ? 'NOAA NCEI' : 'AWS Terrain Tiles'})` : L.how === 'estimated' ? `estimated from the shoreline, ${Math.round(L.max)} m deep${L.src === 'wikidata' ? ' (Wikidata)' : ' (assumed)'}` : 'no depth known'}`).join(' · ') + '</small>';
         }
       } else if (c.mode === 'outline') how = 'Outline lightly scored (blue) where it is visible';
-      else if (s.style === 'lattice') how = `Raised: wood piece on layer${Math.min(Math.max(c.mode, N >= 2 ? 2 : 1), N) > 2 ? `s 2–${Math.min(c.mode, N)}` : ` ${Math.min(Math.max(c.mode, N >= 2 ? 2 : 1), N)}`}`;
+      else if (s.style === 'lattice') { const top = Math.min(Math.max(c.mode, lo), N); how = `Raised: wood piece on layer${top > lo ? `s ${lo}–${top}` : ` ${top}`}`; }
       else how = `Cut away down to layer ${Math.min(c.mode, N - 1)}${c.shade ? ' (and engraved there for shading)' : ''}`;
       return `<tr><td>${esc(lab)}</td><td>${how}</td></tr>`;
     }).join('');
@@ -449,8 +454,8 @@ ${insert ? insertSection(base, s, files) : base ? printSection(base, s, files) :
 <h2>Assembly</h2>
 <ol>
 ${paintSteps(s, N)}${insert ? `<li>Lay the printed sheet flat, buildings up${base.tiles.length > 1 ? `, with its pieces side by side in the numbered order shown in <code>print/buildings-layout.svg</code>` : ''}.</li>
-<li>Lower layer 1 onto it so every building comes up through its window, and glue it to the sheet with a few dots of CA glue or a thin layer of wood glue.${base.tiles.length > 1 ? ' The wood bridges the joins and holds the pieces together.' : ''}</li>` : ''}<li>${insert ? (N > 1 ? 'Glue layer 2 (the street lattice) onto layer 1, lining up the outer edges' + (s.border > 0 ? ' and the border rim' : '') + '. The buildings stand in the gaps between the streets.' : 'Done: press it flat while the glue dries.') : base ? `Lay the printed base flat${base.tiles.length > 1 ? ', with its tiles side by side in the numbered order shown in <code>print/base-layout.svg</code>' : ''}. The raised blocks show exactly where the lattice goes.` : s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
-${N > 1 && !insert ? `<li>${base ? `Drop layer 2 onto the base so the raised blocks poke up through its gaps. Glue it down with a few dots of CA glue or a thin layer of wood glue on the base.${base.tiles.length > 1 ? ' The wood bridges the tile joins and holds the tiles together.' : ''}` : `Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.`} ${base ? '' : s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
+<li>Lower layer 1 onto it so every building comes up through its window, and glue it to the sheet with a few dots of CA glue or a thin layer of wood glue.${base.tiles.length > 1 ? ' The wood bridges the joins and holds the pieces together.' : ''}${base.below > 1 ? ' Then glue layer 2 (the land) onto layer 1 the same way, over the buildings.' : ''}</li>` : ''}<li>${insert ? (N > base.below ? `Glue layer ${base.below + 1} (the street lattice) onto layer ${base.below}, lining up the outer edges` + (s.border > 0 ? ' and the border rim' : '') + '. The buildings stand in the gaps between the streets.' : 'Done: press it flat while the glue dries.') : base ? `Lay the printed base flat${base.tiles.length > 1 ? ', with its tiles side by side in the numbered order shown in <code>print/base-layout.svg</code>' : ''}. The raised blocks show exactly where the lattice goes.` : wbase ? `Lay the water board (layer 1) flat, and glue the land (layer 2) onto it, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}. Loose islands go on their engraved marks.` : s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
+${N > 1 && !insert ? `<li>${base ? `Drop layer 2 onto the base so the raised blocks poke up through its gaps. Glue it down with a few dots of CA glue or a thin layer of wood glue on the base.${base.tiles.length > 1 ? ' The wood bridges the tile joins and holds the tiles together.' : ''}` : wbase ? `Glue layer 3 (the street lattice) onto the land, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.` : `Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.`} ${base ? '' : s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
 <li>Continue up to layer ${N}. Press under a flat weight while it dries.</li>` : ''}
 ${N > 2 && insert ? `<li>Continue up to layer ${N}. Press under a flat weight while it dries, resting the weight on the border rather than on the buildings.</li>` : ''}
 ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>The four ${s.pins.d} mm holes in the corners line up through every layer — push dowels or toothpicks through them while gluing to keep everything registered.</li>` : ''}

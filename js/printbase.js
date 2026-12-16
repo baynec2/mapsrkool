@@ -401,7 +401,8 @@
 
   // ---------- printed buildings through a wooden layer 1 ----------
   /**
-   * o: { s, frame, inner, board2 (the lattice on top of layer 1), pins, buildings3d: [{ g, h (m) }] }
+   * o: { s, frame, inner, board2 (the lattice on top of the wood the buildings pass through),
+   *      below (how many wooden layers they pass through: 1, or 2 over a water layer), pins, buildings3d: [{ g, h (m) }] }
    * Returns the same shape as build() (tiles, regions, under, open, plate, seams, plan, z, …) plus
    *   kind: 'buildings', holes (windows to cut through layer 1), count (how many windows),
    *   kept (share of the buildings' area that made it into a window).
@@ -413,7 +414,8 @@
     const warnings = [];
     const t = +s.thickness || 3;
     const sheet = Math.max(0.6, Math.min(3, +P.sheet || 1.2));
-    const surface = sheet + t;
+    const below = Math.max(1, o.below | 0 || 1);
+    const surface = sheet + t * below;
     const clear = Math.max(0, +P.clearance || 0);
     const web = Math.max(0.6, +P.web || 1);
     const minHole = Math.max(0.8, +P.minHole || 1.4);
@@ -463,7 +465,7 @@
     }
     // between merged buildings (and slivers the data lost): flush with the wood
     if (left.length) towers.push({ paths: left, h: 0 });
-    const woodTop = surface + (Math.max(2, s.layers | 0) - 1) * t;
+    const woodTop = surface + (Math.max(below + 1, s.layers | 0) - below) * t;
     if (surface + tallest > woodTop + 40) warnings.push(`The tallest building stands ${(surface + tallest - woodTop).toFixed(0)} mm above the top of the wood. Lower the building height scale if that's too tall.`);
 
     const under = G.difference(plate, isl);
@@ -473,7 +475,7 @@
     const { tiles, seams, plan, hidden } = cutTiles({ s, P, plate, open: avoid, cells, skin: 0, warnings, maxZ: () => surface + tallest });
     for (const tile of tiles) for (const part of tile.parts) part.name = 'Buildings';
     return {
-      kind: 'buildings', tiles, regions: { buildings: isl }, under, open: avoid, plate, seams, plan, depthInfo: null, warnings,
+      kind: 'buildings', below, tiles, regions: { buildings: isl }, under, open: avoid, plate, seams, plan, depthInfo: null, warnings,
       colors: P.colors, settings: P, holes: isl.length ? G.offset(isl, clear, 'round') : [], count, kept,
       z: { sheet, surface, roof: surface + tallest, top: surface + tallest },
       hidden,

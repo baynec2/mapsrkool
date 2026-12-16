@@ -17,8 +17,12 @@
   };
   const isDepth = (m) => typeof m === 'string' && m.startsWith('depth:');
   const levelOf = (m) => (typeof m === 'number' ? m : isDepth(m) ? +m.slice(6) : null);
+  /** Water on its own bottom layer (lattice style): layer 1 is water, layer 2 the land, streets from layer 3. */
+  const waterLayer = () => st.style === 'lattice' && st.layers >= 3 && !!(st.cats.water && st.cats.water.on && st.cats.water.mode === 'base');
+  const latLo = () => (waterLayer() ? 3 : st.layers >= 2 ? 2 : 1); // first street-lattice layer
   function resetModes() {
-    const m = LMBuild.defaultModes(st.layers, st.style);
+    const keepWater = st.style === 'lattice' && st.layers >= 3 && st.cats.water && st.cats.water.mode === 'base';
+    const m = LMBuild.defaultModes(st.layers, st.style, { waterBase: keepWater });
     for (const c of CATS) {
       const prev = st.cats[c.key] || {};
       let mode = m[c.key];
@@ -73,6 +77,15 @@
   // two kinds: layer 1 printed in colour (the plate), or wood with printed buildings standing through it
   const plateBase = () => printedBase() && st.printBase.kind !== 'buildings';
   const bldgBase = () => printedBase() && st.printBase.kind === 'buildings';
+  /**
+   * The printed buildings' colour: the one picked, or else one that stands out from the wood they
+   * stand in (off-white on dark woods, charcoal on light ones).
+   */
+  function bldgColor() {
+    if (st.printBase.insertColor) return st.printBase.insertColor;
+    const m = LMExport.MATERIALS[st.materials[waterLayer() ? 1 : 0]];
+    return m && !LMExport.isDark(m.color) ? '#3a3a3a' : '#eeebe4';
+  }
   const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
   /** Is this OSM category used by the current mode? */
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
@@ -401,9 +414,13 @@
     while (out.length < N) out.push(top);
     st.materials = out;
   }
+  /** A colour scheme's woods for this stack; with a water layer the scheme starts on the land above it. */
+  function schemeFor(key) {
+    return waterLayer() ? [st.materials[0] || 'blue', ...LMExport.schemeMaterials(key, st.layers - 1)] : LMExport.schemeMaterials(key, st.layers);
+  }
   function currentScheme() {
     for (const key of Object.keys(LMExport.SCHEMES)) {
-      if (LMExport.schemeMaterials(key, st.layers).join() === st.materials.join()) return key;
+      if (schemeFor(key).join() === st.materials.join()) return key;
     }
     return 'custom';
   }
@@ -443,9 +460,10 @@
     const sd = $('stackDiagram');
     sd.innerHTML = '';
     for (let k = 1; k <= N; k++) {
-      const showing = CATS.filter((c) => st.cats[c.key].on && (lat ? Math.max(N >= 2 ? 2 : 1, Math.min(st.cats[c.key].mode, N)) : st.cats[c.key].mode) === k && typeof st.cats[c.key].mode === 'number').map((c) => c.label.split(' (')[0].toLowerCase());
+      const showing = CATS.filter((c) => st.cats[c.key].on && (lat ? Math.max(latLo(), Math.min(st.cats[c.key].mode, N)) : st.cats[c.key].mode) === k && typeof st.cats[c.key].mode === 'number').map((c) => c.label.split(' (')[0].toLowerCase());
       const wm = st.cats.water.on && st.cats.water.mode;
-      if (lat && k === 1 && N > 1) showing.push('backer board');
+      if (lat && waterLayer() && k <= 2) showing.push(k === 1 ? 'water' : 'land, with the water cut out');
+      else if (lat && k === 1 && N > 1) showing.push('backer board');
       if (!lat && isDepth(wm) && k <= +wm.slice(6)) showing.unshift(k === 1 ? 'deepest water' : k === +wm.slice(6) ? 'shallow water' : 'mid-depth water');
       if (topo) {
         const L0 = (wm && levelOf(wm)) || 0;
@@ -483,19 +501,22 @@
       if (!cs.on) tr.className = 'off';
       const opts = [];
       if (lat) {
-        for (let k = N >= 2 ? 2 : 1; k <= N; k++) {
-          const txt = N === 1 ? 'Cut as lattice' : N === 2 ? 'Raised' : k === N ? 'Raised, tallest' : ordering() ? `Raised, ${k === 2 ? 'lowest' : `level ${k - 1}`}` : `Raised to layer ${k}`;
+        const lo = latLo();
+        for (let k = lo; k <= N; k++) {
+          const txt = N === 1 ? 'Cut as lattice' : N - lo === 0 ? 'Raised' : k === N ? 'Raised, tallest' : ordering() ? `Raised, ${k === lo ? 'lowest' : `level ${k - lo + 1}`}` : `Raised to layer ${k}`;
           opts.push(`<option value="${k}">${txt}${!ordering() && N > 2 && k === N ? ` (layer ${k})` : ''}</option>`);
         }
         if (plateBase()) opts.push(`<option value="${typeof cs.mode === 'number' ? 'outline' : cs.mode}">Coloured on the base</option>`);
         else if (bldgBase() && c.key === 'buildings') opts.push(`<option value="engrave">3D-printed (small ones engraved)</option>`, `<option value="outline">3D-printed (small ones drawn as a line)</option>`);
         else opts.push(`<option value="outline">Drawn as a line</option>`, `<option value="engrave">Engraved (darker)</option>`);
+        // water on its own layer: adds a layer at the bottom (not with the colour printed base, which colours the water itself)
+        if (c.key === 'water' && !plateBase() && (cs.mode === 'base' || N + 1 <= maxLayers())) opts.push(`<option value="base">Its own layer at the bottom</option>`);
       } else {
         opts.push(`<option value="engrave">Engraved on top</option>`, `<option value="outline">Drawn as a line</option>`);
         if (c.key === 'water') for (let k = 2; k < N; k++) opts.push(`<option value="depth:${k}">${ordering() ? 'Shows its real depth' + (N > 3 ? ` (${k} steps)` : '') : `Depth bands → layers 1–${k}`}</option>`);
         for (let k = 1; k < N; k++) opts.push(`<option value="${k}">${ordering() ? (k === 1 ? 'Sunk, deepest' : `Sunk ${N - k} level${N - k === 1 ? '' : 's'}`) : `Cut to layer ${k}`}</option>`);
       }
-      const swc = bldgBase() && c.key === 'buildings' && typeof cs.mode !== 'number' ? st.printBase.colors.buildings
+      const swc = bldgBase() && c.key === 'buildings' && typeof cs.mode !== 'number' ? bldgColor()
         : plateBase() && typeof cs.mode !== 'number' ? (st.printBase.colors[PB_COLOR[c.key]] || st.printBase.colors.land)
         : levelOf(cs.mode) != null ? woodColor(isDepth(cs.mode) ? 1 : Math.min(cs.mode, N), N) : cs.mode === 'outline' ? 'transparent;border:1.5px solid #4f7fa3' : '#3b2412';
       tr.innerHTML =
@@ -508,7 +529,9 @@
       if (sel.value !== String(cs.mode)) { cs.mode = LMBuild.defaultModes(N, st.style)[c.key]; sel.value = String(cs.mode); }
       onBox.addEventListener('change', () => { cs.on = onBox.checked; renderLayerUI(); changed(cs.on && !(raw && raw.cats.has(c.key))); });
       sel.addEventListener('change', () => {
-        cs.mode = /^\d+$/.test(sel.value) ? +sel.value : sel.value;
+        const next = /^\d+$/.test(sel.value) ? +sel.value : sel.value;
+        if (c.key === 'water' && lat && (next === 'base') !== (cs.mode === 'base')) { setWaterLayer(next === 'base', next); return; }
+        cs.mode = next;
         renderLayerUI(); changed();
       });
       shadeBox.addEventListener('change', () => { cs.shade = shadeBox.checked; changed(); });
@@ -544,7 +567,12 @@
     const P = st.printBase, bldg = P.kind === 'buildings';
     $('pbaseBox').classList.toggle('off', st.layers < 2);
     const kind = !P.on ? 'none' : bldg ? 'buildings' : 'plate';
-    for (const r of document.querySelectorAll('input[name="pbKind"]')) { r.checked = r.value === kind; r.disabled = st.layers < 2 && r.value !== 'none'; }
+    for (const r of document.querySelectorAll('input[name="pbKind"]')) {
+      r.checked = r.value === kind;
+      // the colour plate colours the water itself, so it can't go under a water layer
+      r.disabled = (st.layers < 2 && r.value !== 'none') || (r.value === 'plate' && waterLayer());
+      r.closest('label').title = r.value === 'plate' && waterLayer() ? 'Not with water on its own layer: the printed base colours the water itself.' : '';
+    }
     $('pbFields').hidden = !printedBase();
     $('pbFields').classList.toggle('k-bldg', bldg); $('pbFields').classList.toggle('k-plate', !bldg);
     $('pbSheet').value = P.sheet; $('pbMinHole').value = P.minHole; $('pbWeb').value = P.web;
@@ -561,9 +589,12 @@
     for (const r of PB_ROWS) {
       if (bldg && r.key !== 'buildings') continue; // only the buildings show
       const tr = document.createElement('tr');
-      tr.innerHTML = `<td>${r.label}</td><td><input type="color" value="${P.colors[r.key]}" aria-label="${r.label} colour"></td>`;
+      const auto = bldg && !P.insertColor;
+      tr.innerHTML = `<td>${r.label}${bldg ? (auto ? ' <small class="opt">(picked to stand out from the wood)</small>' : ' <button type="button" class="link small">match the wood</button>') : ''}</td><td><input type="color" value="${bldg ? bldgColor() : P.colors[r.key]}" aria-label="${r.label} colour"></td>`;
       const col = tr.querySelector('input');
-      col.oninput = () => { P.colors[r.key] = col.value; recolourBase(); };
+      const back = tr.querySelector('button');
+      if (back) back.onclick = () => { P.insertColor = null; recolourBase(); renderPrintBaseUI(); renderLayerUI(); };
+      col.oninput = () => { if (bldg) P.insertColor = col.value; else P.colors[r.key] = col.value; recolourBase(); };
       col.onchange = () => renderLayerUI();
       tb.appendChild(tr);
     }
@@ -572,7 +603,7 @@
   function recolourBase() {
     save();
     if (!result || !result.base || !built) return;
-    built.printBase.colors = Object.assign({}, st.printBase.colors);
+    built.printBase.colors = Object.assign({}, st.printBase.colors, bldgBase() ? { buildings: bldgColor() } : {});
     result.base.colors = built.printBase.colors;
     for (const t of result.base.tiles) for (const p of t.parts) p.color = result.base.colors[p.key];
     if (viewer) { viewer.invalidate(); viewer.modelFor = null; }
@@ -671,6 +702,23 @@
   $('topoSmooth').addEventListener('input', () => { st.topo.smooth = +$('topoSmooth').value; renderTopoOpts(); changed(); });
   $('topoMinor').addEventListener('change', () => { st.topo.minor = +$('topoMinor').value; changed(); });
 
+  /**
+   * Put the water on its own bottom layer, or take it off again: adds (or removes) layer 1, moves the
+   * raised streets and icons up (or down) one layer so the lattice keeps its order, and makes layer 1 blue.
+   */
+  function setWaterLayer(on, otherMode) {
+    if (st.style !== 'lattice') return;
+    const d = on ? 1 : -1;
+    if (on && st.layers + 1 > maxLayers()) return;
+    st.layers += d;
+    for (const c of CATS) { const cs = st.cats[c.key]; if (typeof cs.mode === 'number') cs.mode = Math.max(2, cs.mode + d); }
+    for (const ic of st.icons) if (typeof ic.mode === 'number') ic.mode += d;
+    if (on) st.materials = ['blue', ...st.materials];
+    else st.materials = st.materials.slice(1);
+    st.cats.water.on = true;
+    st.cats.water.mode = on ? 'base' : (otherMode || 'outline');
+    ensureMaterials(); normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
+  }
   function setLayers(n) {
     n = Math.max(1, Math.min(maxLayers(), n));
     if (n === st.layers) return;
@@ -688,11 +736,12 @@
   $('looseMin').addEventListener('change', () => { st.looseMin = Math.max(0, +$('looseMin').value || 0); changed(); });
   $('scheme').addEventListener('change', () => {
     if ($('scheme').value === 'custom') return;
-    st.materials = LMExport.schemeMaterials($('scheme').value, st.layers);
+    st.materials = schemeFor($('scheme').value);
     renderLayerUI(); renderIcons(); repaintPreview();
   });
   /** Colours only change the preview + instructions, not the cut geometry: no rebuild needed. */
   function repaintPreview() {
+    if (bldgBase() && !st.printBase.insertColor && result && result.base) recolourBase(); // its colour follows the wood
     save();
     if (result && built) { built.materials = st.materials.slice(0, st.layers); renderPreview(); }
   }
@@ -1246,7 +1295,7 @@
       cats: JSON.parse(JSON.stringify(st.cats)),
       depth: Object.assign({}, st.depth),
       topo: st.style === 'topo' ? Object.assign({}, st.topo) : null,
-      printBase: printedBase() ? JSON.parse(JSON.stringify(st.printBase)) : null,
+      printBase: printedBase() ? Object.assign(JSON.parse(JSON.stringify(st.printBase)), bldgBase() ? { colors: Object.assign({}, st.printBase.colors, { buildings: bldgColor() }) } : {}) : null,
       mmPerM: cur && cur.bbox ? st.W / widthMetres(cur.bbox) : null,
       customIcons: Object.fromEntries(st.icons.filter((ic) => st.customIcons[ic.type]).map((ic) => [ic.type, st.customIcons[ic.type]])),
       logo: st.logo.rings ? { rings: st.logo.rings, size: st.logo.size, pos: st.logo.pos } : null,

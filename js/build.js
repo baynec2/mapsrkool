@@ -15,6 +15,9 @@
  *   board[1] = solid backer (when N ≥ 2)
  *   board[k] = border rim ∪ (all features raised to layer ≥ k)
  *   Major roads can be raised higher than local streets for a hierarchy.
+ *   Water can have its own layer (water mode 'base', N ≥ 3): board[1] is then the
+ *   water, board[2] the land (the backer with the water cut out, keeping wood under
+ *   bridges), and the lattice starts on layer 3.
  *
  * Topographic style (s.style === 'topo') uses the blocks model, with the land
  * itself as the feature that gets cut away: board[k] loses every area lower
@@ -30,13 +33,20 @@
     roads_service: { on: true }, paths: { on: false }, rail: { on: true }, buildings: { on: false },
   };
 
-  /** Sensible default treatment for each category given the number of layers and style. */
-  function defaultModes(n, style) {
+  /** Is water its own bottom layer here (lattice style, water mode 'base')? */
+  const waterBase = (s) => s.style === 'lattice' && s.layers >= 3 && !!(s.cats && s.cats.water && s.cats.water.on && s.cats.water.mode === 'base');
+
+  /**
+   * Sensible default treatment for each category given the number of layers and style.
+   * opts.waterBase: the lattice keeps water on its own bottom layer, so the streets start on layer 3.
+   */
+  function defaultModes(n, style, opts) {
     if (style === 'lattice') {
       const top = n;
-      const lo = n >= 2 ? 2 : 1;
+      const wb = !!(opts && opts.waterBase) && n >= 3;
+      const lo = wb ? 3 : n >= 2 ? 2 : 1;
       return {
-        water: 'outline', parks: 'outline', buildings: 'engrave',
+        water: wb ? 'base' : 'outline', parks: 'outline', buildings: 'engrave',
         roads_major: top, roads_minor: Math.max(lo, n - 1), roads_service: Math.max(lo, n - 1),
         paths: lo, rail: Math.max(lo, n - 1),
       };
@@ -288,6 +298,9 @@
 
     // placed icons
     const lattice = s.style === 'lattice';
+    const wb = lattice && waterBase(s);
+    const landK = wb ? 2 : 1; // the layer the land shows on, under the lattice
+    if (wb && !(geom.water && geom.water.length)) warnings.push('Water is set to its own layer, but there is no water here, so that layer is a plain board.');
     const icons = iconGeometry(s, frame, N);
 
     // boards
@@ -329,9 +342,9 @@
     let insert = null;
     if (lattice && N >= 2 && P && P.on && P.kind === 'buildings' && root.LMPrintBase && root.LMPrint) {
       onStatus && onStatus('Fitting the printed buildings…');
-      insert = root.LMPrintBase.buildInsert({ s, frame, inner, board2: boards[2], pins, buildings3d: buildingFootprints(data, s, inner) });
+      insert = root.LMPrintBase.buildInsert({ s, frame, inner, board2: boards[landK + 1], below: landK, pins, buildings3d: buildingFootprints(data, s, inner) });
       warnings.push(...insert.warnings);
-      if (insert.holes.length) boards[1] = G.difference(boards[1], insert.holes);
+      if (insert.holes.length) for (let k = 1; k <= landK; k++) boards[k] = G.difference(boards[k], insert.holes);
     }
 
     // where the loose pieces of each board go: engraved on the board below, just inside
@@ -378,7 +391,7 @@
       if (marks.paths.length) eng = eng.concat(marks.paths);
       eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
       // keep engraving clear of the windows for printed buildings: a sliver of a building's edge beside one looks like a smudge
-      if (k === 1 && insert && insert.holes.length && eng.length) eng = G.dropSmall(G.difference(eng, G.offset(insert.holes, 0.6, 'round')), 0.1);
+      if (k <= landK && insert && insert.holes.length && eng.length) eng = G.dropSmall(G.difference(eng, G.offset(insert.holes, 0.6, 'round')), 0.1);
       // alignment guides: outline of the next layer's holes, scored lightly
       let score = [];
       if (s.guides && k < N) {
@@ -390,8 +403,8 @@
       // "outline" features: score their edges where they're visible
       const outlined = Object.keys(geom).filter((cat) => s.cats[cat].mode === 'outline' || (lattice && isDepthMode(cat)));
       let outline = [];
-      // in lattice style outlined features live on the backer; never score across the rim
-      if (outlined.length && (!lattice || k === 1)) {
+      // in lattice style outlined features live on the backer (the land, over a water layer); never score across the rim
+      if (outlined.length && (!lattice || k === landK)) {
         const safeV = G.offset(G.intersect(visible, inner), -0.2, 'miter');
         for (const cat of outlined) {
           const lines = G.dropSmall(geom[cat], 80).map((p) => p.concat([p[0]])); // skip tiny patches — they just add clutter
@@ -413,7 +426,7 @@
     }
     // 3D-printed backer: layer 1 becomes a coloured plate instead of a board
     let base = insert;
-    if (!insert && lattice && N >= 2 && P && P.on && P.kind !== 'buildings' && root.LMPrintBase && root.LMPrint) {
+    if (!insert && lattice && !wb && N >= 2 && P && P.on && P.kind !== 'buildings' && root.LMPrintBase && root.LMPrint) {
       onStatus && onStatus('Shaping the printed base…');
       base = root.LMPrintBase.build({
         s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engraveText.length ? G.difference(icons.engrave, icons.engraveText) : icons.engrave,
@@ -520,7 +533,8 @@
 
   /** Boards for the lattice style (index 1…N, plus an empty N+1). */
   function latticeBoards(geom, icons, s, N, frame, inner, minArea, warnings) {
-    const lo = N >= 2 ? 2 : 1;
+    const wb = waterBase(s);
+    const lo = wb ? 3 : N >= 2 ? 2 : 1;
     const levelOf = (cat) => {
       const m = s.cats[cat] && s.cats[cat].mode;
       return typeof m === 'number' ? Math.max(lo, Math.min(m, N)) : null;
@@ -531,7 +545,20 @@
       warnings.push('No streets are set to be raised, so there is no lattice. Give the road rows a layer.');
     }
     for (let k = 1; k <= N; k++) {
-      if (k === 1 && N >= 2) { boards.push(frame); continue; } // solid backer
+      if (k === 1 && N >= 2) { boards.push(frame); continue; } // solid backer (or the water)
+      if (k === 2 && wb) {
+        // the land: the backer with the water cut out, keeping wood under the streets that cross it (bridges)
+        const streets = [];
+        for (const cat of Object.keys(geom)) if (cat !== 'water' && levelOf(cat) !== null) streets.push(...geom[cat]);
+        for (const ic of icons.solid) streets.push(...ic.geom);
+        let water = geom.water && geom.water.length ? G.intersect(geom.water, inner) : [];
+        if (streets.length && water.length) water = G.difference(water, G.offset(G.union(streets), 0.3, 'miter'));
+        let land = G.difference(frame, water);
+        land = G.opening(land, s.minDetail / 2);
+        if (rim.length) land = G.union(land, rim);
+        boards.push(G.dropSmall(G.clean(land, 0.01), minArea));
+        continue;
+      }
       let mat = [], own = []; // buildings and icons stand on their own, so the loose-bits rule doesn't apply to them
       for (const cat of Object.keys(geom)) {
         const L = levelOf(cat);
@@ -574,5 +601,5 @@
     return board.filter((p) => G.CL.Clipper.Area(p) > 0).length;
   }
 
-  root.LMBuild = { buildLayers, defaultModes, DEFAULT_CATS, makeFrame, innerFrame, categoryGeometry, outlineAspect, outlineRings };
+  root.LMBuild = { buildLayers, defaultModes, waterBase, DEFAULT_CATS, makeFrame, innerFrame, categoryGeometry, outlineAspect, outlineRings };
 })(typeof window !== 'undefined' ? window : globalThis);
