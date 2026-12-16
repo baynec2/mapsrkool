@@ -541,22 +541,27 @@
     };
     const rim = inner !== frame ? G.difference(frame, inner) : [];
     const boards = [null];
+    /** The land layer: the backer with the water cut out, keeping a strip under `sits` where it crosses the water. */
+    const water = wb && geom.water && geom.water.length ? G.intersect(geom.water, inner) : [];
+    function landBoard(sits) {
+      let w = water;
+      if (sits.length && w.length) w = G.difference(w, G.offset(sits, 0.3, 'miter'));
+      let land = G.opening(G.difference(frame, w), s.minDetail / 2);
+      if (rim.length) land = G.union(land, rim);
+      return G.dropSmall(G.clean(land, 0.01), minArea);
+    }
     if (!Object.keys(geom).some((c) => levelOf(c) !== null) && !icons.solid.length) {
       warnings.push('No streets are set to be raised, so there is no lattice. Give the road rows a layer.');
     }
     for (let k = 1; k <= N; k++) {
       if (k === 1 && N >= 2) { boards.push(frame); continue; } // solid backer (or the water)
       if (k === 2 && wb) {
-        // the land: the backer with the water cut out, keeping wood under the streets that cross it (bridges)
+        // the land, for now keeping wood under everything that might stand on it over the water;
+        // it is trimmed to what layer 3 really holds once that is cut (below)
         const streets = [];
         for (const cat of Object.keys(geom)) if (cat !== 'water' && levelOf(cat) !== null) streets.push(...geom[cat]);
         for (const ic of icons.solid) streets.push(...ic.geom);
-        let water = geom.water && geom.water.length ? G.intersect(geom.water, inner) : [];
-        if (streets.length && water.length) water = G.difference(water, G.offset(G.union(streets), 0.3, 'miter'));
-        let land = G.difference(frame, water);
-        land = G.opening(land, s.minDetail / 2);
-        if (rim.length) land = G.union(land, rim);
-        boards.push(G.dropSmall(G.clean(land, 0.01), minArea));
+        boards.push(landBoard(streets.length ? G.union(streets) : []));
         continue;
       }
       let mat = [], own = []; // buildings and icons stand on their own, so the loose-bits rule doesn't apply to them
@@ -570,14 +575,19 @@
       let board = rim.length ? G.union(mat, rim) : mat;
       if (k > 1) board = G.intersect(board, boards[k - 1]);
       board = keepConnected(G.clean(board, 0.01), s.looseMin == null ? 60 : s.looseMin);
+      board = G.dropSmall(board, minArea);
       if (own.length) {
+        // icons were placed on purpose: keep their small parts (a head, a dot) down to the 3 mm² floor
         let b = G.opening(G.intersect(G.union(own), inner), r);
         if (k > 1) b = G.intersect(b, boards[k - 1]);
-        if (b.length) board = G.union(board, G.clean(b, 0.01));
+        b = G.dropSmall(G.clean(b, 0.01), Math.min(minArea, 3));
+        if (b.length) board = G.union(board, b);
       }
-      board = G.dropSmall(board, minArea);
       boards.push(board);
     }
+    // over a water layer, the land keeps wood in the water only under what layer 3 really holds
+    // (bridges, piers, icons); not under pieces that were too small or loose to cut
+    if (wb && N >= 3) boards[2] = landBoard(boards[3]);
     boards.push([]);
     boards.pop(); // caller adds the empty N+1 board
     return boards;
