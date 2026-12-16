@@ -254,6 +254,8 @@ details.adv[open] summary::before { transform: rotate(45deg); }
 body.mode-print .laser-only, body:not(.mode-print) .print-only { display: none !important; }
 /* who makes it: buyers don't see machine settings; makers don't see the order-only bits */
 body.who-order .maker-only, body:not(.who-order) .order-only { display: none !important; }
+/* the shop owner (?maker) keeps the fine-tuning while making an order */
+body.who-order.owner .maker-only.owner-too { display: block !important; }
 body:not(.who-order) .price-bar { display: none !important; }
 .start { padding: 16px 20px 16px; border-bottom: 1px solid var(--rule); }
 .who-seg { margin: 0; }

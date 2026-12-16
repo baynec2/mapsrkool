@@ -2069,6 +2069,7 @@
     maker = new URLSearchParams(location.search).has('maker') || localStorage.getItem(MAKER_KEY) === '1';
     if (maker) localStorage.setItem(MAKER_KEY, '1'); // remembered on this browser after one visit with ?maker
   } catch (e) { /* storage blocked */ }
+  document.body.classList.toggle('owner', maker);
   function renderQuote() {
     const q = lastQuote, el = $('quote');
     renderPriceBar(q);
