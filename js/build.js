@@ -499,6 +499,19 @@
    * mode number d  -> cut out down to layer d (like a map feature)
    * mode 'engrave' -> raster-engraved on the visible surface
    */
+  /**
+   * A solid outline for an icon: the icon widened by `border` mm with its gaps and holes filled,
+   * closed further (up to half the icon's size) until its parts join into one piece.
+   */
+  function silhouette(geom, size, border) {
+    const fill = (p) => G.union(G.components(p).map((c) => c.outer));
+    let sil = fill(G.offset(geom, border, 'round'));
+    for (let r = border; G.components(sil).length > 1 && r <= size / 2; r += border) {
+      sil = fill(G.offset(G.offset(fill(G.offset(geom, border, 'round')), r, 'round'), -r, 'round'));
+    }
+    return sil;
+  }
+
   function iconGeometry(s, frame, N) {
     const out = { raised: [], halo: [], cut: [], engrave: [], solid: [], engraveText: [] };
     const gap = Math.max(0.8, s.minDetail * 1.5);
@@ -511,7 +524,8 @@
       if (s.style === 'lattice') {
         // lattice: icons are solid wood pieces joined into the street network
         if (mode === 'engrave') { out.engrave = out.engrave.concat(geom); if (ic.type === 'text') out.engraveText = out.engraveText.concat(geom); }
-        else out.solid.push({ level: mode === 'raised' ? N : Math.max(N >= 2 ? 2 : 1, Math.min(+mode, N)), geom });
+        else out.solid.push({ level: mode === 'raised' ? N : Math.max(N >= 2 ? 2 : 1, Math.min(+mode, N)), geom,
+          base: ic.outline ? silhouette(geom, ic.size, Math.max(1.5, s.minStrip || 1.2)) : null });
         continue;
       }
       if (N === 1 && mode !== 'engrave') mode = 'engrave';
@@ -560,7 +574,7 @@
         // it is trimmed to what layer 3 really holds once that is cut (below)
         const streets = [];
         for (const cat of Object.keys(geom)) if (cat !== 'water' && levelOf(cat) !== null) streets.push(...geom[cat]);
-        for (const ic of icons.solid) streets.push(...ic.geom);
+        for (const ic of icons.solid) streets.push(...(ic.base || ic.geom));
         boards.push(landBoard(streets.length ? G.union(streets) : []));
         continue;
       }
@@ -569,7 +583,8 @@
         const L = levelOf(cat);
         if (L !== null && L >= k) (cat === 'buildings' ? own : mat).push(...geom[cat]);
       }
-      for (const ic of icons.solid) if (ic.level >= k) own.push(...ic.geom);
+      // an icon on a solid outline: the outline on the layers below its top, the icon itself on top
+      for (const ic of icons.solid) if (ic.level >= k) own.push(...(ic.base && k < ic.level ? ic.base : ic.geom));
       const r = Math.min(s.minDetail / 2, (s.minStrip || 1.2) * 0.35);
       mat = G.opening(G.intersect(G.union(mat), inner), r);
       let board = rim.length ? G.union(mat, rim) : mat;

@@ -885,6 +885,17 @@
     }
     return o.map(([v, l]) => `<option value="${v}" ${String(ic.mode) === v ? 'selected' : ''}>${l}</option>`).join('');
   }
+  /** The "on a solid outline" checkbox: lattice icons with a lattice layer below their top. */
+  function outlineToggle(ic) {
+    if (st.mode === 'print' || st.style !== 'lattice' || ic.mode === 'engrave') return '';
+    const top = ic.mode === 'raised' ? st.layers : +ic.mode;
+    if (!(top > latLo())) return '';
+    return `<label class="ic-outline" title="The layers under the top are cut as one solid shape, a little wider than the ${ic.type === 'text' ? 'text' : 'icon'}, so it holds together. Loose bits on top glue onto it, with engraved marks to place them."><input type="checkbox" ${ic.outline ? 'checked' : ''}> On a solid outline (holds together as one piece)</label>`;
+  }
+  function wireOutline(row, ic) {
+    const cb = row.querySelector('.ic-outline input');
+    if (cb) cb.onchange = () => { ic.outline = cb.checked; changed(); };
+  }
   function normaliseIconModes() {
     for (const ic of st.icons) {
       if (st.style === 'lattice') { if (typeof ic.mode === 'number' && (ic.mode < 2 || ic.mode >= st.layers)) ic.mode = 'raised'; continue; }
@@ -967,7 +978,8 @@
         `<select aria-label="icon shape">${Object.entries(ICONS).map(([k2, v]) => `<option value="${k2}" ${k2 === ic.type ? 'selected' : ''}>${v.label}</option>`).join('')}</select>` +
         `<span class="sz"><input type="number" min="3" max="200" step="1" value="${ic.size}" aria-label="icon size in mm" title="Icon size (mm)"></span>` +
         `<select aria-label="how the icon is made">${iconModeOptions(ic)}</select>` +
-        `<button type="button" class="del" title="Remove icon" aria-label="remove icon">✕</button>`;
+        `<button type="button" class="del" title="Remove icon" aria-label="remove icon">✕</button>` + outlineToggle(ic);
+      wireOutline(row, ic);
       const [typeSel, modeSel] = row.querySelectorAll('select');
       const sizeIn = row.querySelector('input');
       typeSel.onchange = () => { ic.type = typeSel.value; renderIcons(); changed(); };
@@ -1001,7 +1013,8 @@
       `<select class="tmode" aria-label="how the text is made">${iconModeOptions(ic)}</select>` +
       `<button type="button" class="del" title="Remove text" aria-label="remove text">✕</button>` +
       `<span></span><select class="tfont" aria-label="font">${Object.entries(LMText.FONTS).map(([k2, v]) => `<option value="${k2}" ${k2 === ic.font ? 'selected' : ''}>${v}</option>`).join('')}</select>` +
-      `<span class="sz deg"><input type="number" class="tangle" min="-180" max="180" step="5" value="${ic.angle || 0}" aria-label="angle in degrees" title="Angle (degrees, anticlockwise)"></span>`;
+      `<span class="sz deg"><input type="number" class="tangle" min="-180" max="180" step="5" value="${ic.angle || 0}" aria-label="angle in degrees" title="Angle (degrees, anticlockwise)"></span>` + outlineToggle(ic);
+    wireOutline(row, ic);
     const q = (c) => row.querySelector(c);
     q('.ttext').oninput = () => { ic.text = q('.ttext').value; renderMarkers(); };
     q('.ttext').onchange = () => { ic.text = q('.ttext').value; changed(); };
@@ -1039,7 +1052,7 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && placing) { nextType = null; setPlacing(false); } });
   /** What the build needs to know about an icon or text label at (x, y) mm. */
-  const markOut = (ic, x, y) => Object.assign({ type: ic.type, size: ic.size, mode: ic.mode, lat: ic.lat, lng: ic.lng, x, y },
+  const markOut = (ic, x, y) => Object.assign({ type: ic.type, size: ic.size, mode: ic.mode, outline: !!ic.outline, lat: ic.lat, lng: ic.lng, x, y },
     ic.type === 'text' ? { text: ic.text, font: ic.font, angle: ic.angle || 0 } : {});
 
   // search thousands of solid icons online (Iconify); the picked shape is kept in st.customIcons
@@ -1158,7 +1171,7 @@
       ic = {
         id, lat: e.latlng.lat, lng: e.latlng.lng, type: 'text', text: 'Your text',
         font: lastT ? lastT.font : st.label.font || 'oswald', size: lastT ? lastT.size : 6, angle: 0,
-        mode: lastT ? lastT.mode : 'engrave',
+        mode: lastT ? lastT.mode : 'engrave', outline: lastT ? !!lastT.outline : true,
       };
     } else {
       const last = [...st.icons].reverse().find((x) => x.type !== 'text');
@@ -1166,7 +1179,7 @@
         id, lat: e.latlng.lat, lng: e.latlng.lng,
         type: nextType || (last ? last.type : 'heart'),
         size: last ? last.size : Math.round(Math.max(8, Math.min(st.W, st.H) * 0.05)),
-        mode: st.layers > 1 ? 'raised' : 'engrave',
+        mode: st.layers > 1 ? 'raised' : 'engrave', outline: true,
       };
     }
     nextType = null;

@@ -410,3 +410,5 @@ html, body { background: radial-gradient(90vw 70vw at 80% 10%, #10243a 0%, var(-
 .logo-row button.link { margin: 0 0 0 auto; }
 .logo-preview { width: 44px; height: 44px; flex: none; border-radius: 6px; background: #e8cfa0; display: grid; place-items: center; }
 .logo-preview svg { width: 36px; height: 36px; }
+.icon-row .ic-outline { grid-column: 2 / -1; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.icon-row .ic-outline input { height: auto; margin: 0; }
