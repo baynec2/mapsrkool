@@ -1,17 +1,21 @@
 /*
  * api/orders.js — the admin's order book. Needs the admin password.
  *
- *   GET                              → { orders, shop, open, payments }
+ *   GET                              → { orders, shop, open, payments, storage }
+ *   GET ?file=<ref>&name=design.zip  → { url }: a 10-minute download link (also preview.png, settings.json)
  *   POST { action: 'accept', id }    take the held payment (we're making it)
  *   POST { action: 'decline', id, message? }  release the hold; the customer pays nothing
  *   POST { action: 'shipped', id, tracking? } mark it sent (frees a place under the open-order limit)
+ *   POST { action: 'given' | 'making' | 'delete', ref }  a free order: done, back to the list, or gone
  *   PUT  { shop: { paused, maxOpen, confirmDays, pausedNote } }  taking orders or not
  *
- * id is the Stripe PaymentIntent. Orders are read from Stripe: there's no other database.
- * Customers are emailed when their order is accepted, declined or shipped.
+ * id is the Stripe PaymentIntent. Paid orders are read from Stripe; free orders, and every order's
+ * files, from private storage (orders/<ref>/). Customers are emailed when a paid order is accepted,
+ * declined or shipped; free orders email nobody.
  */
 'use strict';
-const { isAdmin, paymentsReady, stripe, sendEmail, ownerAddresses, esc, loadShop, saveShop, isOpen, forgetOpenCount } = require('./_lib');
+const { isAdmin, paymentsReady, stripe, sendEmail, ownerAddresses, esc, loadShop, saveShop, isOpen, forgetOpenCount,
+  blobReady, ORDER_FILES, isRef, readOrder, writeOrder, listOrderFiles, orderFileUrl, deleteOrderFiles } = require('./_lib');
 
 const DAY = 86400;
 const money = (cents) => `$${(cents / 100).toFixed(2)}`;
@@ -54,6 +58,22 @@ async function listOrders() {
   return out;
 }
 
+const giftOf = (g, f) => ({
+  id: g.ref, ref: g.ref, kind: 'gift', place: g.place || '', created: g.created, amount: 0, cost: g.cost, price: g.price,
+  status: g.status === 'given' ? 'given' : 'making', name: g.name || '', email: g.email || '', shipTo: g.address || '', notes: g.notes || '',
+  shipped: g.given || null, tracking: '', files: f ? f.files : [], zipBytes: f ? f.zipBytes : 0,
+});
+
+/** Paid orders from Stripe and free ones from storage, newest first, each with the files it has. */
+async function allOrders() {
+  const files = await listOrderFiles().catch((e) => { console.error('could not list order files', e && e.message); return new Map(); });
+  const paid = paymentsReady() ? await listOrders() : [];
+  for (const o of paid) { const f = files.get(o.ref); o.kind = 'paid'; o.files = f ? f.files : []; o.zipBytes = f ? f.zipBytes : 0; }
+  const giftRefs = [...files].filter(([, f]) => f.files.includes('gift.json')).map(([ref]) => ref);
+  const gifts = (await Promise.all(giftRefs.map((ref) => readOrder(ref, 'gift')))).filter(Boolean).map((g) => giftOf(g, files.get(g.ref)));
+  return paid.concat(gifts).sort((a, b) => b.created - a.created);
+}
+
 async function tellCustomer(pi, subject, body) {
   const email = pi.receipt_email || (pi.metadata && pi.metadata.email);
   let to = email;
@@ -74,13 +94,31 @@ module.exports = async function handler(req, res) {
   if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
   try {
     if (req.method === 'GET') {
+      const q = req.query || {};
+      if (q.file) {
+        const ref = String(q.file), name = String(q.name || 'design.zip');
+        if (!isRef(ref) || !ORDER_FILES[name]) return res.status(400).json({ error: 'Which file?' });
+        if (!blobReady()) return res.status(503).json({ error: 'Storage isn’t connected.' });
+        return res.status(200).json({ url: await orderFileUrl(ref, name) });
+      }
       const shop = await loadShop(true);
-      if (!paymentsReady()) return res.status(200).json({ orders: [], shop, open: 0, payments: false });
-      const orders = await listOrders();
-      return res.status(200).json({ orders, shop, open: orders.filter((o) => o.status === 'waiting' || o.status === 'accepted').length, payments: true });
+      const orders = await allOrders();
+      // free orders don't take a place under the open-order limit (that's for customers)
+      const open = orders.filter((o) => o.kind === 'paid' && (o.status === 'waiting' || o.status === 'accepted')).length;
+      return res.status(200).json({ orders, shop, open, payments: paymentsReady(), storage: blobReady() });
     }
     if (req.method === 'PUT') return res.status(200).json({ shop: await saveShop(b && b.shop) });
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST, PUT'); return res.status(405).json({ error: 'Use GET, POST or PUT.' }); }
+
+    if (b && b.ref && ['given', 'making', 'delete'].includes(b.action)) {
+      const g = await readOrder(String(b.ref), 'gift');
+      if (!g) return res.status(404).json({ error: 'No free order with that number.' });
+      if (b.action === 'delete') { await deleteOrderFiles(g.ref); return res.status(200).json({ ok: true, status: 'deleted' }); }
+      g.status = b.action;
+      g.given = b.action === 'given' ? new Date().toISOString() : null;
+      await writeOrder(g);
+      return res.status(200).json({ ok: true, status: g.status });
+    }
 
     if (!paymentsReady()) return res.status(503).json({ error: 'Stripe isn’t connected.' });
     const id = String((b && b.id) || '');

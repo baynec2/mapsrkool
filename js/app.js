@@ -1956,23 +1956,59 @@
   // hide the bar while the full quote box itself is on screen
   new IntersectionObserver((es) => { quoteInView = es[0].isIntersecting && !$('quote').hidden; if (lastQuote) $('priceBar').hidden = quoteInView; }, { threshold: 0.6 }).observe($('quote'));
 
+  // The shop owner's free orders (for friends and family): the "Shop owner" box in the order dialog
+  // shows on a device that has made one before, or with ?maker in the address. The admin password
+  // is checked on the server; the browser's password manager can remember it.
+  const MAKER_KEY = 'mapsrkool.maker';
+  let maker = false;
+  try { maker = new URLSearchParams(location.search).has('maker') || localStorage.getItem(MAKER_KEY) === '1'; } catch (e) { /* storage blocked */ }
   function renderQuote() {
     const q = lastQuote, el = $('quote');
     renderPriceBar(q);
     if (!q) { el.hidden = true; return; }
     el.hidden = false;
-    if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; $('orderBtn').disabled = true; return; }
+    if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; $('orderBtn').disabled = !maker; return; }
     const closed = q.accepting === false;
     const open = el.querySelector('details') && el.querySelector('details').open;
     el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
 <p class="q-sub">${fmt(q.made)} + ${fmt(q.shipping)} US shipping · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>
 <details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
-    $('orderBtn').textContent = closed ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
-    $('orderBtn').disabled = closed;
+    $('orderBtn').textContent = closed && !maker ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
+    $('orderBtn').disabled = closed && !maker;
   }
 
   const ORDER_LIMIT = 4.2e6; // Vercel functions take at most 4.5 MB per request
   const paying = () => !!(lastQuote && lastQuote.payments);
+  const giftOn = () => maker && $('orderGiftOn').checked;
+  function orderMode() {
+    const gift = giftOn(), q = lastQuote, closed = !!(q && q.accepting === false), pay = paying() && !gift;
+    $('orderDlg').classList.toggle('gift', gift);
+    $('orderGift').hidden = !maker;
+    $('orderPwRow').hidden = !gift;
+    $('orderNameLbl').textContent = gift ? 'Who it’s for' : 'Your name';
+    $('orderEmailLbl').innerHTML = gift ? 'Their email <small class="opt">(optional)</small>' : 'Email';
+    $('orderAddrLbl').innerHTML = gift ? 'Their address <small class="opt">(optional)</small>' : 'Shipping address';
+    $('orderAddr').hidden = pay;
+    $('orderIntro').textContent = gift ? 'A free order: nothing is charged and nobody is emailed. The full print files are saved, and the order shows in /admin until you mark it given.'
+      : closed ? q.reason : pay
+      ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
+      : 'We’ll make the map you’ve designed and email you how to pay. Your design is sent with your order.';
+    $('orderSend').textContent = gift ? 'Save free order' : pay && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
+    $('orderSend').disabled = !gift && !!(q && (!q.ok || closed));
+  }
+  $('orderGiftOn').addEventListener('change', () => { orderMode(); if (giftOn()) $('orderForm').elements.makerpw.focus(); });
+  /** PUT the design ZIP to the upload link the order came back with, showing progress. */
+  function uploadZip(up, blob, say) {
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', up.url);
+      for (const [k, val] of Object.entries(up.headers || {})) x.setRequestHeader(k, val);
+      x.upload.onprogress = (e) => { if (e.lengthComputable) say(`Uploading your design… ${Math.round((e.loaded / e.total) * 100)}%`); };
+      x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(`upload failed (${x.status})`)));
+      x.onerror = () => reject(new Error('upload failed (network)'));
+      x.send(blob);
+    });
+  }
   async function ensureBuilt() {
     while (busy) await new Promise((r) => setTimeout(r, 150)); // an automatic rebuild is under way
     if (!result || dirty || needsFetch()) await run(true);
@@ -1984,14 +2020,8 @@
     $('orderSum').textContent = designSummary({ place: place || 'Your map', areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}` });
     const q = lastQuote;
     $('orderQuote').innerHTML = q && q.ok ? quoteTable(q) : q ? `<p class="q-note">${esc(q.reason)}</p>` : '';
-    const days = (q && q.confirmDays) || 2, closed = !!(q && q.accepting === false);
-    $('orderIntro').textContent = closed ? q.reason : paying()
-      ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${days} days.`
-      : 'We’ll make the map you’ve designed and email you how to pay. Your design is sent with your order.';
-    $('orderAddr').hidden = paying();
-    $('orderSend').textContent = paying() && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
     $('orderStatus').textContent = ''; $('orderStatus').classList.remove('err');
-    $('orderSend').disabled = !!(q && (!q.ok || closed));
+    orderMode();
     $('orderDlg').showModal();
   });
   $('orderCancel').addEventListener('click', () => $('orderDlg').close());
@@ -1999,22 +2029,29 @@
     e.preventDefault();
     const f = $('orderForm'), say = (msg, err) => { $('orderStatus').textContent = msg; $('orderStatus').classList.toggle('err', !!err); };
     const v = (n) => f.elements[n].value.trim();
-    if (!v('name')) return say('Please give your name.', true);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) return say('Please give a valid email address.', true);
-    if (!paying() && !v('address')) return say('Please give a shipping address.', true);
+    const gift = giftOn();
+    if (!v('name')) return say(gift ? 'Who is it for?' : 'Please give your name.', true);
+    if ((!gift || v('email')) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) return say('Please give a valid email address.', true);
+    if (!gift && !paying() && !v('address')) return say('Please give a shipping address.', true);
+    if (gift && !f.elements.makerpw.value) return say('Enter the admin password to make a free order.', true);
     $('orderSend').disabled = true;
     try {
       say('Packing up your design…');
       const { blob, slug, meta } = await makeDesignZip();
-      // keep it small: the SVG/3MF files carry the design; the PDFs, STLs and per-operation copies are duplicates
-      const full = await JSZip.loadAsync(blob), slim = new JSZip();
-      for (const [p, file] of Object.entries(full.files)) {
-        if (file.dir || /\.(pdf|stl)$/i.test(p) || /\/by-operation\//.test(p)) continue;
-        slim.file(p, await file.async('uint8array'));
+      // With storage connected the full ZIP is uploaded straight to it after the order is placed.
+      // Without, a slimmed copy rides along in the order itself: the SVG/3MF files carry the design;
+      // the PDFs, STLs and per-operation copies are duplicates.
+      let zip = null;
+      if (!(lastQuote && lastQuote.storage) && !gift) {
+        const full = await JSZip.loadAsync(blob), slim = new JSZip();
+        for (const [p, file] of Object.entries(full.files)) {
+          if (file.dir || /\.(pdf|stl)$/i.test(p) || /\/by-operation\//.test(p)) continue;
+          slim.file(p, await file.async('uint8array'));
+        }
+        zip = await slim.generateAsync({ type: 'base64', compression: 'DEFLATE' });
       }
-      const zip = await slim.generateAsync({ type: 'base64', compression: 'DEFLATE' });
       const body = {
-        name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'),
+        name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'), gift,
         design: { place: meta.place, summary: designSummary(meta), settings: { meta, settings: built } },
         preview: await previewPNG(), zip, zipName: slug + '.zip',
       };
@@ -2022,14 +2059,31 @@
       if (json.length > ORDER_LIMIT) { body.zip = null; json = JSON.stringify(body); }
       if (json.length > ORDER_LIMIT) { body.preview = null; json = JSON.stringify(body); }
       say('Sending…');
-      const r = await fetch('/api/order', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: json });
+      const headers = { 'Content-Type': 'application/json' };
+      if (gift) headers.Authorization = `Bearer ${f.elements.makerpw.value}`;
+      const r = await fetch('/api/order', { method: 'POST', headers, body: json });
       let out = {};
       try { out = await r.json(); } catch (err) { /* not JSON */ }
       if (!r.ok) throw new Error(out.error || (r.status === 404 || r.status === 501 ? 'Ordering only works on the live site.' : `The order couldn’t be sent (${r.status}).`));
+      let uploaded = !out.upload;
+      if (out.upload) {
+        for (let tries = 0; tries < 2 && !uploaded; tries++) {
+          try { await uploadZip(out.upload, blob, say); uploaded = true; } catch (err) { console.error(err); }
+        }
+      }
+      if (gift) {
+        try { localStorage.setItem(MAKER_KEY, '1'); } catch (err) { /* storage blocked */ }
+        if (!uploaded) throw new Error(`Free order ${out.ref} is saved, but the print files didn’t upload. Download the ZIP from this page and keep it, or make the order again.`);
+        say(`Saved free order ${out.ref}. It’s in /admin with the print files.`);
+        $('orderSend').textContent = 'Saved';
+        setTimeout(() => { $('orderDlg').close(); f.reset(); orderMode(); }, 3500);
+        return;
+      }
+      // a paid order goes ahead even if the upload failed: the settings and preview reached the shop
       if (out.url) { say('Taking you to payment…'); window.location.href = out.url; return; }
       say(`Thanks, ${v('name').split(' ')[0]}! Your order ${out.ref || ''} is on its way. We'll email you at ${v('email')} with how to pay.`);
       $('orderSend').textContent = 'Sent';
-      setTimeout(() => { $('orderDlg').close(); $('orderSend').textContent = 'Send order'; f.reset(); }, 4000);
+      setTimeout(() => { $('orderDlg').close(); f.reset(); orderMode(); }, 4000);
     } catch (err) {
       console.error(err);
       say(err.message || String(err), true);

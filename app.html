@@ -417,9 +417,14 @@
         <p class="hint small" id="orderIntro">We'll make the map you've designed and ship it to you. Your design is sent with your order.</p>
         <div class="order-quote" id="orderQuote"></div>
         <div class="order-sum" id="orderSum"></div>
-        <label class="field">Your name<input name="name" type="text" autocomplete="name" maxlength="120" required></label>
-        <label class="field">Email<input name="email" type="email" autocomplete="email" maxlength="200" required></label>
-        <label class="field" id="orderAddr">Shipping address<textarea name="address" rows="3" autocomplete="street-address" maxlength="1200"></textarea></label>
+        <details class="order-gift" id="orderGift" hidden>
+          <summary>Shop owner</summary>
+          <label class="check"><input type="checkbox" name="gift" id="orderGiftOn"> Free order for friends &amp; family: no payment, just keep the files and track it in /admin</label>
+          <label class="field" id="orderPwRow" hidden>Admin password<input name="makerpw" type="password" autocomplete="current-password"></label>
+        </details>
+        <label class="field"><span id="orderNameLbl">Your name</span><input name="name" type="text" autocomplete="name" maxlength="120" required></label>
+        <label class="field"><span id="orderEmailLbl">Email</span><input name="email" type="email" autocomplete="email" maxlength="200" required></label>
+        <label class="field" id="orderAddr"><span id="orderAddrLbl">Shipping address</span><textarea name="address" rows="3" autocomplete="street-address" maxlength="1200"></textarea></label>
         <label class="field"><span>Notes <small class="opt">(optional)</small></span><textarea name="notes" rows="2" maxlength="4000" placeholder="Wood, finish, a deadline, a gift message…"></textarea></label>
         <label class="hp" aria-hidden="true">Leave this empty<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
         <p class="status" id="orderStatus" aria-live="polite"></p>

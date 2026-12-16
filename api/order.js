@@ -1,6 +1,9 @@
 /*
- * api/order.js — "Order this map": prices the design, emails the shop owner the customer's
- * details and design, and (when Stripe is connected) starts a Stripe Checkout to pay for it.
+ * api/order.js — "Order this map": prices the design, keeps its files in private storage, emails the
+ * shop owner the customer's details, and (when Stripe is connected) starts a Stripe Checkout to pay for it.
+ *
+ * Free orders (things you make for friends and family): send gift: true with the admin password as
+ * "Authorization: Bearer <password>". They skip Stripe and the email, and are tracked in /admin.
  *
  * Environment variables (set in the Vercel project, never in the code):
  *   RESEND_API_KEY     Resend API key
@@ -12,15 +15,17 @@
  *                      you accept the order in /admin (or decline it, releasing the hold);
  *                      without it, the order is emailed and you send a payment link yourself
  *
- * Request: POST JSON { name, email, address, notes, website (spam trap, must be empty),
- *   design: { place, summary, settings: { meta, settings } }, preview (PNG data URL), zip (base64), zipName }
- * Response: { ok, ref, total, url (Stripe Checkout, when payments are on) }
+ * Request: POST JSON { name, email, address, notes, website (spam trap, must be empty), gift,
+ *   design: { place, summary, settings: { meta, settings } }, preview (PNG data URL),
+ *   zip (base64, only when storage isn't connected), zipName }
+ * Response: { ok, ref, total, url (Stripe Checkout, when payments are on),
+ *   upload: { url, headers } where the browser PUTs the full design ZIP (when storage is connected) }
  *
  * The price is always worked out here from the design's settings, never taken from the browser.
  */
 'use strict';
 const crypto = require('crypto');
-const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount } = require('./_lib');
+const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount, isAdmin, blobReady, writeOrder, putOrderFile, zipUploadUrl } = require('./_lib');
 
 const MAX = { name: 120, email: 200, address: 1200, notes: 4000, summary: 4000, place: 200 };
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,44 +37,72 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Use POST.' });
   }
-  const key = process.env.RESEND_API_KEY, to = process.env.ORDER_TO;
-  // Preview deployments can take test orders without email (the order still shows in /admin);
-  // in production the email carries the design files, so it's required.
-  const emailOff = !key || !to;
-  if (emailOff && (process.env.VERCEL_ENV === 'production' || !paymentsReady())) return res.status(503).json({ error: 'Ordering isn’t set up yet. Please try again later.' });
-
   let b = req.body;
   if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = null; } }
   if (!b || typeof b !== 'object') return res.status(400).json({ error: 'Bad request.' });
   if (b.website) return res.status(200).json({ ok: true }); // spam trap: pretend it worked
 
+  const gift = b.gift === true;
+  if (gift) {
+    if (!process.env.ADMIN_PASSWORD) return res.status(503).json({ error: 'Add an ADMIN_PASSWORD to the Vercel project first.' });
+    if (!isAdmin(req)) return res.status(401).json({ error: 'Wrong password.' });
+    if (!blobReady()) return res.status(503).json({ error: 'Storage isn’t connected, so free orders can’t be kept.' });
+  }
+  const key = process.env.RESEND_API_KEY, to = process.env.ORDER_TO;
+  // Preview deployments can take test orders without email (the order still shows in /admin);
+  // in production the owner has to hear about paid orders, so email is required. Free orders send none.
+  const emailOff = !key || !to;
+  if (!gift && emailOff && (process.env.VERCEL_ENV === 'production' || !paymentsReady())) return res.status(503).json({ error: 'Ordering isn’t set up yet. Please try again later.' });
+
   const name = str(b.name, MAX.name), email = str(b.email, MAX.email);
   const address = str(b.address, MAX.address), notes = str(b.notes, MAX.notes);
-  if (!name) return res.status(400).json({ error: 'Please give your name.' });
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please give a valid email address.' });
-  const paying = paymentsReady();
-  if (!address && !paying) return res.status(400).json({ error: 'Please give a shipping address.' });
+  if (!name) return res.status(400).json({ error: gift ? 'Who is it for?' : 'Please give your name.' });
+  if ((!gift || email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please give a valid email address.' });
+  const paying = paymentsReady() && !gift;
+  if (!gift && !address && !paying) return res.status(400).json({ error: 'Please give a shipping address.' });
 
   const d = b.design && typeof b.design === 'object' ? b.design : {};
   const built = d.settings && typeof d.settings === 'object' ? d.settings.settings : null;
   const { rates } = await loadRates();
   const q = LMPrice.quote(built, rates);
-  if (!q.ok) return res.status(400).json({ error: q.reason });
-  const open = await orderStatus();
+  if (!q.ok && !gift) return res.status(400).json({ error: q.reason });
+  const open = gift ? { accepting: true, confirmDays: 2 } : await orderStatus(); // your own orders ignore the pause and the limit
   if (!open.accepting) return res.status(409).json({ error: open.reason, closed: true });
   const ref = 'MK-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const place = str(d.place, MAX.place) || 'Untitled map';
   const summary = str(d.summary, MAX.summary);
   const slug = safeName(b.zipName ? String(b.zipName).replace(/\.zip$/i, '') : place);
 
-  const attachments = [];
+  const attachments = [], stored = [];
   if (d.settings && typeof d.settings === 'object') {
-    attachments.push({ filename: `${slug}-settings.json`, content: Buffer.from(JSON.stringify(d.settings, null, 2)).toString('base64') });
+    const json = Buffer.from(JSON.stringify(d.settings, null, 2));
+    attachments.push({ filename: `${slug}-settings.json`, content: json.toString('base64') });
+    stored.push(['settings.json', json]);
   }
   const m = typeof b.preview === 'string' && /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(b.preview);
-  if (m) attachments.push({ filename: `${slug}-preview.png`, content: m[1] });
+  if (m) { attachments.push({ filename: `${slug}-preview.png`, content: m[1] }); stored.push(['preview.png', Buffer.from(m[1], 'base64')]); }
   const hasZip = typeof b.zip === 'string' && /^[A-Za-z0-9+/=]+$/.test(b.zip);
   if (hasZip) attachments.push({ filename: `${slug}.zip`, content: b.zip });
+
+  // keep the order and its design in storage; the browser then uploads the full ZIP itself
+  const storage = blobReady();
+  let upload = null;
+  const record = {
+    ref, kind: gift ? 'gift' : 'paid', created: Math.floor(Date.now() / 1000), status: gift ? 'making' : 'checkout',
+    place, summary, name, email, address, notes,
+    price: q.ok ? q.total : null, cost: q.ok && q.cost != null ? Math.round(q.cost * 100) / 100 : null,
+  };
+  if (storage) {
+    try {
+      await writeOrder(record);
+      await Promise.all(stored.map(([file, body]) => putOrderFile(ref, file, body)));
+      upload = await zipUploadUrl(ref);
+    } catch (e) {
+      console.error(`order ${ref}: storage failed`, e && e.message);
+      if (gift) return res.status(502).json({ error: 'The order couldn’t be saved right now. Please try again.' });
+    }
+  }
+  if (gift) return res.status(200).json({ ok: true, ref, gift: true, total: 0, upload });
 
   const priceRows = q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td align="right">${LMPrice.fmt(l.amount)}</td></tr>`).join('') +
     `<tr><td>Packing and shipping (US)</td><td align="right">${LMPrice.fmt(q.shipping)}</td></tr>` +
@@ -125,13 +158,15 @@ ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pr
 <table cellpadding="4" style="border-collapse:collapse">${priceRows}</table>
 <h3>Design</h3>
 <pre style="white-space:pre-wrap;font-family:inherit">${esc(summary)}</pre>
-<p>${hasZip ? 'The design files are attached as a ZIP (SVG/3MF; the PDFs and STLs are left out to keep it small: rebuild the full set in mapsrkool if you need them).' : '<b>The design ZIP was too large to attach.</b> The settings file is attached; ask the customer for the ZIP, or rebuild the design in mapsrkool from the same area and settings.'}</p>
+<p>${upload ? `<b>Print files:</b> the full design ZIP (3MF, STLs, PDFs and SVGs) is under order ${ref} in <a href="https://${esc(req.headers['x-forwarded-host'] || req.headers.host)}/admin">/admin</a>, with a download button. The settings and preview are attached here too.`
+  : hasZip ? 'The design files are attached as a ZIP (SVG/3MF; the PDFs and STLs are left out to keep it small: rebuild the full set in mapsrkool if you need them).'
+  : '<b>The design ZIP was too large to attach.</b> The settings file is attached; ask the customer for the ZIP, or rebuild the design in mapsrkool from the same area and settings.'}</p>
 <p>Reply to this email to answer ${esc(name)} directly.</p>`;
 
   if (emailOff) {
     console.warn(`order ${ref}: email isn't set up, so no order email was sent (preview test)`);
     forgetOpenCount();
-    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null });
+    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null, upload });
   }
   try {
     const r = await fetch('https://api.resend.com/emails', {
@@ -151,7 +186,7 @@ ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pr
       return res.status(502).json({ error: 'Your order couldn’t be sent right now. Please try again in a few minutes.' });
     }
     forgetOpenCount();
-    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null });
+    return res.status(200).json({ ok: true, ref, total: q.total, url: session ? session.url : null, upload });
   } catch (e) {
     console.error('order failed', e);
     return res.status(502).json({ error: 'Your order couldn’t be sent right now. Please try again in a few minutes.' });

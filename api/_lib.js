@@ -8,7 +8,8 @@
  *   loadShop() / saveShop()  whether we're taking orders (pause switch, open-order limit)
  *   orderStatus()  are new orders allowed right now? (counts open orders in Stripe)
  *
- * Orders live in Stripe: each paid checkout holds the amount on the customer's card (manual
+ * Order files (and free orders, which never touch Stripe) live in private Blob storage under orders/<ref>/.
+ * Paid orders live in Stripe: each paid checkout holds the amount on the customer's card (manual
  * capture) until the shop accepts (capture) or declines (cancel) it from the admin page.
  * PaymentIntent metadata carries the order number, and "shipped" once it's sent.
  */
@@ -217,4 +218,79 @@ const forgetOpenCount = () => { openCache = null; };
 
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount, stripeMode, stripeCheck, webhookSecret, webhookSecrets, setupWebhook };
+// ---------- order files (private Blob storage) ----------
+// Every order keeps its design under orders/<ref>/:
+//   order.json     who and what (paid orders: their status lives in Stripe)
+//   gift.json      the same for a free order, plus its status ("making" or "given")
+//   settings.json  the design's settings, to rebuild it in the map maker
+//   preview.png    a picture of it
+//   design.zip     the full download (3MF, STLs, PDFs, SVGs), uploaded straight from the browser,
+//                  since it's often bigger than a function will take
+const ORDER_FILES = { 'design.zip': 'application/zip', 'preview.png': 'image/png', 'settings.json': 'application/json' };
+const MAX_ZIP = 500 * 1024 * 1024;
+const isRef = (ref) => /^MK-[0-9A-F]{8}$/.test(String(ref || ''));
+const orderPath = (ref, name) => `orders/${ref}/${name}`;
+
+const recordName = (kind) => (kind === 'gift' ? 'gift.json' : 'order.json');
+async function readOrder(ref, kind) {
+  if (!blobReady() || !isRef(ref)) return null;
+  try {
+    const { get } = require('@vercel/blob');
+    const r = await get(orderPath(ref, recordName(kind)), { access: 'private', useCache: false });
+    return r && r.statusCode === 200 && r.stream ? JSON.parse(await new Response(r.stream).text()) : null;
+  } catch (e) { return null; }
+}
+async function writeOrder(rec) {
+  const { put } = require('@vercel/blob');
+  await put(orderPath(rec.ref, recordName(rec.kind)), JSON.stringify(rec, null, 2), { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: 'application/json' });
+}
+async function putOrderFile(ref, name, body) {
+  const { put } = require('@vercel/blob');
+  await put(orderPath(ref, name), body, { access: 'private', addRandomSuffix: false, allowOverwrite: true, contentType: ORDER_FILES[name] });
+}
+/** Map of ref -> { files: [names], size of design.zip } for every order with something stored. */
+async function listOrderFiles() {
+  const out = new Map();
+  if (!blobReady()) return out;
+  const { list } = require('@vercel/blob');
+  let cursor;
+  do {
+    const page = await list({ prefix: 'orders/', limit: 1000, cursor });
+    for (const b of page.blobs) {
+      const m = /^orders\/(MK-[0-9A-F]{8})\/([\w.-]+)$/.exec(b.pathname);
+      if (!m) continue;
+      const o = out.get(m[1]) || { files: [], zipBytes: 0 };
+      o.files.push(m[2]);
+      if (m[2] === 'design.zip') o.zipBytes = b.size;
+      out.set(m[1], o);
+    }
+    cursor = page.hasMore ? page.cursor : null;
+  } while (cursor);
+  return out;
+}
+/** A one-time upload link for the browser to send the design ZIP to (no overwriting what's there). */
+async function zipUploadUrl(ref) {
+  const { issueSignedToken, presignUrl, parseStoreIdFromDelegationToken } = require('@vercel/blob');
+  const pathname = orderPath(ref, 'design.zip');
+  const tok = await issueSignedToken({ pathname, operations: ['put'], validUntil: Date.now() + 30 * 60e3, maximumSizeInBytes: MAX_ZIP });
+  const { presignedUrl } = await presignUrl(tok, { operation: 'put', pathname, access: 'private', allowOverwrite: false, addRandomSuffix: false });
+  return {
+    url: presignedUrl,
+    headers: { 'x-vercel-blob-access': 'private', 'x-api-version': '13', 'x-vercel-blob-store-id': parseStoreIdFromDelegationToken(tok.delegationToken), 'x-content-type': ORDER_FILES['design.zip'] },
+  };
+}
+/** A short-lived download link for one of an order's files. */
+async function orderFileUrl(ref, name) {
+  const { issueSignedToken, presignUrl } = require('@vercel/blob');
+  const pathname = orderPath(ref, name);
+  const tok = await issueSignedToken({ pathname, operations: ['get'], validUntil: Date.now() + 10 * 60e3 });
+  return (await presignUrl(tok, { operation: 'get', pathname, access: 'private', useCache: false })).presignedUrl;
+}
+async function deleteOrderFiles(ref) {
+  const { list, del } = require('@vercel/blob');
+  const page = await list({ prefix: `orders/${ref}/`, limit: 100 });
+  if (page.blobs.length) await del(page.blobs.map((b) => b.url));
+}
+
+module.exports = { LMPrice, loadRates, saveRates, isAdmin, sendEmail, ownerAddresses, paymentsReady, stripe, esc, loadShop, saveShop, orderStatus, isOpen, forgetOpenCount, stripeMode, stripeCheck, webhookSecret, webhookSecrets, setupWebhook,
+  blobReady, ORDER_FILES, isRef, readOrder, writeOrder, putOrderFile, listOrderFiles, zipUploadUrl, orderFileUrl, deleteOrderFiles };

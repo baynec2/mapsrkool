@@ -384,6 +384,12 @@ a { color: var(--link); }
 .order-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .order-actions button { height: 36px; padding: 0 16px; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.order-gift { padding: 8px 12px; border: 1px dashed var(--field-line, var(--rule)); border-radius: 8px; font-size: 13px; }
+.order-gift summary { cursor: pointer; color: var(--muted); }
+.order-gift[open] summary { margin-bottom: 4px; }
+.order-gift .check { align-items: flex-start; margin-top: 6px; }
+.order-gift .check input { margin-top: 3px; }
+.order-dlg.gift .order-gift { border-style: solid; border-color: var(--kerf, var(--score)); }
 .brand { color: inherit; text-decoration: none; }
 
 /* match the landing page: warm light on the navy, and a muted, warm street map */

@@ -99,7 +99,14 @@
   .order .meta { font-size: 13px; color: var(--ink-2); }
   .order .meta span + span::before { content: " · "; color: var(--muted); }
   .pill { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid currentColor; }
-  .pill.waiting { color: var(--score); } .pill.accepted { color: var(--kerf); } .pill.shipped { color: var(--ok); } .pill.declined, .pill.expired { color: var(--muted); }
+  .pill.waiting { color: var(--score); } .pill.accepted, .pill.making { color: var(--kerf); } .pill.shipped, .pill.given { color: var(--ok); } .pill.declined, .pill.expired { color: var(--muted); }
+  .pill.gift { color: var(--ink-2); border-style: dashed; }
+  .order.gift { border-style: dashed; }
+  .order .files { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .order .files button { padding: 4px 12px; font-size: 12.5px; }
+  .order .files button.zip { border-color: var(--kerf); color: var(--kerf); font-weight: 700; }
+  .order .note { font-size: 13px; color: var(--ink-2); white-space: pre-wrap; margin-top: 4px; }
+  .newgift { float: right; font-size: 13.5px; margin-top: 10px; }
   .order .btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   .order .due { font-size: 12.5px; color: var(--score); }
   .order .due.late { color: var(--err); font-weight: 700; }
@@ -125,8 +132,9 @@
 
 <main id="admin" hidden>
   <ul class="setup" id="setup" aria-label="What’s connected"></ul>
+  <a class="newgift" href="/app?maker" target="_blank" rel="noopener">+ New free order (friends &amp; family)</a>
   <h1>Orders</h1>
-  <p class="lede">When someone orders, Stripe holds the amount on their card. Accept to charge it and start making the map; decline to release the hold, and they pay nothing. Stripe releases holds by itself after 7 days, so decide before then.</p>
+  <p class="lede">When someone orders, Stripe holds the amount on their card. Accept to charge it and start making the map; decline to release the hold, and they pay nothing. Stripe releases holds by itself after 7 days, so decide before then. Every order’s print files (3MF, STLs, PDFs, SVGs) download from its card below. Free orders you make for friends and family show here too: design the map, choose <i>Order this map</i>, and tick <i>Free order</i> under <i>Shop owner</i>.</p>
   <div class="shop" id="shop">
     <label>Taking orders
       <span class="toggle" role="radiogroup" aria-label="Taking orders"><button type="button" data-paused="false">Open</button><button type="button" data-paused="true">Paused</button></span>
@@ -275,7 +283,9 @@
 
   // ---------- orders ----------
   let book = null, filter = 'todo', shopEdit = null;
-  const STATUS = { waiting: 'Waiting for you', accepted: 'Making it', shipped: 'Shipped', declined: 'Declined', expired: 'Hold expired', unpaid: 'Not paid' };
+  const STATUS = { waiting: 'Waiting for you', accepted: 'Making it', shipped: 'Shipped', declined: 'Declined', expired: 'Hold expired', unpaid: 'Not paid', making: 'Making it', given: 'Given' };
+  const todo = (o) => o.status === 'waiting' || o.status === 'accepted' || o.status === 'making';
+  const mb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   const when = (t) => new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   async function loadOrders() {
     $('ordersMsg').classList.remove('err'); $('ordersMsg').textContent = '';
@@ -292,24 +302,39 @@
     const dirty = ['paused', 'maxOpen', 'confirmDays', 'pausedNote'].some((k) => S[k] !== saved[k]);
     $('shopSave').disabled = !dirty;
     const full = S.maxOpen > 0 && book.open >= S.maxOpen;
-    $('counts').textContent = !book.payments ? 'Stripe isn’t connected, so there are no orders to show.'
-      : `${book.orders.filter((o) => o.status === 'waiting').length} waiting for you · ${book.orders.filter((o) => o.status === 'accepted').length} being made · ` +
-        (S.paused ? 'ordering is paused' : S.maxOpen ? `${book.open} of ${S.maxOpen} open places used${full ? ' (full: new orders are turned away)' : ''}` : 'no limit on open orders');
+    const gifts = book.orders.filter((o) => o.status === 'making').length;
+    $('counts').textContent = (!book.payments ? 'Stripe isn’t connected, so there are no paid orders. ' : '') +
+      `${book.orders.filter((o) => o.status === 'waiting').length} waiting for you · ${book.orders.filter((o) => o.status === 'accepted').length} being made` +
+      (gifts ? ` · ${gifts} free order${gifts === 1 ? '' : 's'} to make` : '') + ' · ' +
+      (S.paused ? 'ordering is paused' : S.maxOpen ? `${book.open} of ${S.maxOpen} open places used${full ? ' (full: new orders are turned away)' : ''}` : 'no limit on open orders') +
+      (book.storage ? '' : ' · storage isn’t connected, so print files aren’t kept');
     $('shopMsg').textContent = S.maxOpen === 0 ? '0 means no limit.' : '';
   }
   function renderOrders() {
-    const list = (book.orders || []).filter((o) => filter === 'all' || o.status === 'waiting' || o.status === 'accepted');
+    const list = (book.orders || []).filter((o) => filter === 'all' || todo(o));
     if (!list.length) { $('orders').innerHTML = `<div class="empty">${filter === 'all' ? 'No orders yet.' : 'Nothing to do. New orders will show up here.'}</div>`; return; }
     const now = Date.now() / 1000;
     $('orders').innerHTML = list.map((o) => {
       const left = o.holdUntil ? Math.floor((o.holdUntil - now) / 86400) : null;
       const due = o.status === 'waiting' ? `<span class="due${left <= 1 ? ' late' : ''}">${left <= 0 ? 'Hold expires today' : `Hold expires in ${left} day${left === 1 ? '' : 's'}`}</span>` : '';
+      const gift = o.kind === 'gift';
       const btns = o.status === 'waiting' ? `${due}<button type="button" data-act="decline" data-id="${o.id}">Decline</button><button type="button" class="primary" data-act="accept" data-id="${o.id}">Accept · $${(o.amount / 100).toFixed(2)}</button>`
-        : o.status === 'accepted' ? `<button type="button" class="primary" data-act="shipped" data-id="${o.id}">Mark shipped</button>` : '';
-      return `<article class="order ${o.status}">
-        <div><div class="top"><span class="place">${esc(o.place || 'Map')}</span><span class="ref">${esc(o.ref)}</span><span class="amt">$${(o.amount / 100).toFixed(2)}</span><span class="pill ${o.status}">${STATUS[o.status] || o.status}</span></div>
-        <div class="meta"><span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>shipped ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}</div>
-        <div class="meta">${o.shipTo ? `Ship to ${esc(o.shipTo)}` : ''}${o.status === 'waiting' ? ' — the design files are in the order email with this order number.' : ''}</div></div>
+        : o.status === 'accepted' ? `<button type="button" class="primary" data-act="shipped" data-id="${o.id}">Mark shipped</button>`
+        : o.status === 'making' ? `<button type="button" data-act="delete" data-id="${o.id}">Delete</button><button type="button" class="primary" data-act="given" data-id="${o.id}">Mark given</button>`
+        : o.status === 'given' ? `<button type="button" data-act="delete" data-id="${o.id}">Delete</button><button type="button" data-act="making" data-id="${o.id}">Back to to-do</button>` : '';
+      const has = (n) => (o.files || []).includes(n);
+      const files = has('design.zip') ? `<button type="button" class="zip" data-dl="${o.ref}" data-name="design.zip">Download print files · ${mb(o.zipBytes)}</button>`
+        : `<span>${gift || has('order.json') ? 'The print files didn’t upload; rebuild them from the settings.' : 'Print files: in the order email with this order number.'}</span>`;
+      const extras = (has('settings.json') ? `<button type="button" data-dl="${o.ref}" data-name="settings.json">Settings</button>` : '') + (has('preview.png') ? `<button type="button" data-dl="${o.ref}" data-name="preview.png">Preview</button>` : '');
+      const amt = gift ? `<span class="pill gift">Free${o.price ? ` · worth $${o.price}` : ''}${o.cost ? ` · costs ~$${Math.round(o.cost)}` : ''}</span>` : `<span class="amt">$${(o.amount / 100).toFixed(2)}</span>`;
+      const who = gift ? `<span>for ${esc(o.name)}${o.email ? ` &lt;${esc(o.email)}&gt;` : ''}</span><span>made ${when(o.created)}</span>${o.shipped ? `<span>given ${new Date(o.shipped).toLocaleDateString()}</span>` : ''}`
+        : `<span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>shipped ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}`;
+      return `<article class="order ${o.status}${gift ? ' gift' : ''}">
+        <div><div class="top"><span class="place">${esc(o.place || 'Map')}</span><span class="ref">${esc(o.ref)}</span>${amt}<span class="pill ${o.status}">${STATUS[o.status] || o.status}</span></div>
+        <div class="meta">${who}</div>
+        ${o.shipTo ? `<div class="meta">${gift ? 'Address' : 'Ship to'} ${esc(o.shipTo)}</div>` : ''}
+        ${o.notes ? `<div class="note">${esc(o.notes)}</div>` : ''}
+        <div class="files">${files}${extras}</div></div>
         <div class="btns">${btns}</div></article>`;
     }).join('');
   }
@@ -323,11 +348,34 @@
     try { const r = await api('PUT', { shop: shopEdit }, '/api/orders'); book.shop = r.shop; shopEdit = Object.assign({}, r.shop); renderShop(); $('shopMsg').textContent = 'Saved. The map maker picks this up within a minute.'; }
     catch (e) { $('shopMsg').classList.add('err'); $('shopMsg').textContent = e.message; renderShop(); }
   });
+  async function download(b) {
+    const o = book.orders.find((x) => x.ref === b.dataset.dl), name = b.dataset.name;
+    const label = b.textContent;
+    b.disabled = true; b.textContent = 'Getting it…';
+    try {
+      const { url } = await api('GET', null, `/api/orders?file=${encodeURIComponent(o.ref)}&name=${encodeURIComponent(name)}`);
+      // fetch it so it saves as MK-…-place.zip rather than design.zip
+      const slug = String(o.place || 'map').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'map';
+      try {
+        const r = await fetch(url);
+        if (!r.ok) throw new Error(String(r.status));
+        const blob = await r.blob(), a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `${o.ref}-${slug}${name === 'design.zip' ? '' : '-' + name.replace(/\.\w+$/, '')}.${name.split('.').pop()}`;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60e3);
+      } catch (err) { window.location.href = url; } // plain link as a fallback
+    } catch (err) { $('ordersMsg').classList.add('err'); $('ordersMsg').textContent = err.message; }
+    b.disabled = false; b.textContent = label;
+  }
   $('orders').addEventListener('click', async (e) => {
+    const dl = e.target.closest('button[data-dl]');
+    if (dl) return download(dl);
     const b = e.target.closest('button[data-act]');
     if (!b) return;
     const o = book.orders.find((x) => x.id === b.dataset.id), act = b.dataset.act;
-    const body = { action: act, id: b.dataset.id };
+    const body = o.kind === 'gift' ? { action: act, ref: o.ref } : { action: act, id: b.dataset.id };
+    if (act === 'delete' && !confirm(`Delete free order ${o.ref} (${o.place || 'map'} for ${o.name}) and its files? This can’t be undone.`)) return;
     if (act === 'accept' && !confirm(`Accept order ${o.ref} and charge $${(o.amount / 100).toFixed(2)} to ${o.name || 'the customer'}?`)) return;
     if (act === 'decline') {
       const note = prompt(`Decline order ${o.ref}? The hold is released and ${o.name || 'the customer'} is emailed.\n\nAdd a note for them (optional):`, '');
@@ -343,7 +391,8 @@
     try {
       const r = await api('POST', body, '/api/orders');
       await loadOrders();
-      $('ordersMsg').textContent = `Order ${o.ref}: ${STATUS[r.status] || r.status}.${r.emailed ? ' The customer was emailed.' : ' (The customer email couldn’t be sent; check your Resend setup.)'}`;
+      $('ordersMsg').textContent = o.kind === 'gift' ? `Free order ${o.ref}: ${r.status === 'deleted' ? 'deleted' : STATUS[r.status]}.`
+        : `Order ${o.ref}: ${STATUS[r.status] || r.status}.${r.emailed ? ' The customer was emailed.' : ' (The customer email couldn’t be sent; check your Resend setup.)'}`;
     } catch (err) { b.disabled = false; $('ordersMsg').classList.add('err'); $('ordersMsg').textContent = err.message; }
   });
 

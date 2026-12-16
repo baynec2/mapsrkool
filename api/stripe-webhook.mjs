@@ -38,7 +38,7 @@ async function notify(session, status) {
 <p><b>${esc(money(session.amount_total, session.currency))}</b> ${status === 'held' ? 'is held on the card of' : 'received from'} ${esc(cust.name || '')} &lt;${esc(cust.email || '')}&gt;.</p>
 ${status === 'held' ? `<p><b>Accept or decline it in /admin within ${shop.confirmDays} days</b> (the customer was told that; Stripe releases the hold after 7). Nothing is charged until you accept.</p>` : ''}
 <h3>Ship to</h3><pre style="font-family:inherit">${esc(addressText(ship) || addressText(cust) || 'No address collected')}</pre>
-<p>The design files are in the earlier email for order ${esc(ref)}. Stripe payment: ${esc(session.payment_intent || session.id)}.</p>`
+<p>The print files download from order ${esc(ref)} in /admin (older orders: the earlier email). Stripe payment: ${esc(session.payment_intent || session.id)}.</p>`
     : `<h2>Payment failed: order ${esc(ref)} (${esc(place)})</h2>
 <p>The delayed payment for this order didn't go through. Don't make it yet; you may want to contact ${esc(cust.email || 'the customer')}.</p>`;
   await sendEmail({
