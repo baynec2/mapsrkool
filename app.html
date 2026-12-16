@@ -302,6 +302,7 @@
           <small>Streets narrower than this are widened so the lattice doesn't snap. ~1.2 mm suits 3 mm plywood.</small></label>
         <label class="field lat-only">Remove loose bits smaller than (mm²)<input id="looseMin" type="number" min="0" step="10" value="60">
           <small>Street pieces that don't connect to the main lattice are dropped unless they're at least this big.</small></label>
+        <label class="check"><input type="checkbox" id="aisles"><span>Include parking aisles and driveways<small>Off by default: rows of them a few metres apart melt into solid blobs once streets are widened to cut. Proper service roads are always kept.</small></span></label>
         <label class="check"><input type="checkbox" id="guides" checked><span>Score alignment guides for gluing (blue lines)<small>Light lines on each layer showing where the layer above sits. Turn off if you'd rather have no marks at all.</small></span></label>
         <label class="check"><input type="checkbox" id="placeMarks" checked><span>Engrave where loose pieces go (buildings, islands, icons) on the layer below<small>Makes gluing small pieces quick. Turn off for a clean look if you'll place them by eye.</small></span></label>
         <label class="check"><input type="checkbox" id="pins"><span>Corner pin holes for dowel alignment (rectangle, border ≥ 6 mm)<small>Holes in each corner so dowels line every layer up exactly. Useful for big maps or many layers.</small></span></label>

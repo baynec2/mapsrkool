@@ -109,6 +109,7 @@
       // line features -> stroked polygons, grouped by width
       const byWidth = new Map();
       for (const f of (data.lines[cat] || [])) {
+        if (f.aisle && !s.aisles) continue; // parking aisles and driveways, unless asked for
         let w = f.width * s.widthScale;
         if (s.style === 'lattice') w = Math.max(s.minStrip || 1.2, w); // wood strips must be strong enough
         w = Math.round(w * 100) / 100;

@@ -260,7 +260,9 @@
    */
   function parse(json, project, W, H) {
     const lines = {}, areas = {};
-    const pushLine = (cat, pts, width) => (lines[cat] = lines[cat] || []).push({ pts, width });
+    const pushLine = (cat, pts, width, aisle) => (lines[cat] = lines[cat] || []).push(aisle ? { pts, width, aisle: true } : { pts, width });
+    // parking aisles and driveways: rows of them a few metres apart melt into blobs at map scale
+    const AISLE = { parking_aisle: 1, driveway: 1, 'drive-through': 1 };
     const heights = []; // metres, one per entry of areas.buildings
     const waterBodies = []; // named lakes etc.: { name, wikidata, depth (m, from OSM tags), rings }
     const pushArea = (cat, rings, t) => {
@@ -282,7 +284,7 @@
         if (t.highway && HIGHWAY[t.highway] && t.area !== 'yes') {
           if (underground(t)) continue;
           const [cat, w] = HIGHWAY[t.highway];
-          pushLine(cat, proj(el.geometry), w);
+          pushLine(cat, proj(el.geometry), w, t.highway === 'service' && AISLE[t.service]);
           continue;
         }
         if (t.railway && RAIL[t.railway]) {

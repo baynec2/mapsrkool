@@ -542,7 +542,7 @@
     renderPrintBaseUI();
     $('widthScale').value = st.widthScale; $('wsOut').textContent = (+st.widthScale).toFixed(2) + '×';
     $('minDetail').value = st.minDetail; $('mdOut').textContent = (+st.minDetail).toFixed(1);
-    $('guides').checked = st.guides; $('placeMarks').checked = st.placeMarks !== false; $('pins').checked = st.pins;
+    $('guides').checked = st.guides; $('placeMarks').checked = st.placeMarks !== false; $('pins').checked = st.pins; $('aisles').checked = !!st.aisles;
     $('minStrip').value = st.minStrip; $('msOut').textContent = (+st.minStrip).toFixed(1);
     $('looseMin').value = st.looseMin;
   }
@@ -731,6 +731,7 @@
   $('minDetail').addEventListener('input', () => { st.minDetail = +$('minDetail').value; $('mdOut').textContent = st.minDetail.toFixed(1); changed(); });
   $('guides').addEventListener('change', () => { st.guides = $('guides').checked; changed(); });
   $('placeMarks').addEventListener('change', () => { st.placeMarks = $('placeMarks').checked; changed(); });
+  $('aisles').addEventListener('change', () => { st.aisles = $('aisles').checked; changed(); });
   $('pins').addEventListener('change', () => { st.pins = $('pins').checked; changed(); });
   $('minStrip').addEventListener('input', () => { st.minStrip = +$('minStrip').value; $('msOut').textContent = st.minStrip.toFixed(1); changed(); });
   $('looseMin').addEventListener('change', () => { st.looseMin = Math.max(0, +$('looseMin').value || 0); changed(); });
@@ -1302,7 +1303,7 @@
     return {
       W: st.W, H: st.H, shape: st.shape, border: st.border, layers: st.layers, thickness: st.thickness,
       outline: st.shape === 'custom' ? st.outline : null,
-      widthScale: st.widthScale, minDetail: st.minDetail, guides: st.guides, placeMarks: st.placeMarks !== false,
+      widthScale: st.widthScale, minDetail: st.minDetail, aisles: !!st.aisles, guides: st.guides, placeMarks: st.placeMarks !== false,
       style: st.style, materials: st.materials.slice(0, st.layers), minStrip: st.minStrip, looseMin: st.looseMin,
       label: resolvedLabel(cur && cur.center),
       pins: { on: st.pins, d: 3 }, bed: { w: Math.max(bw, bh), h: Math.min(bw, bh) },
