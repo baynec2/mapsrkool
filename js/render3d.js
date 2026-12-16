@@ -80,24 +80,36 @@
     const group = new THREE.Group();
     group.userData.layers = [];
     const base = result.base;
-    // with a printed base, the wood sits on its seat rather than on a full board
-    const z0 = (k) => (base ? (k === 1 ? 0 : base.z.seat + (k - 2) * t) : (k - 1) * t);
-    group.userData.top = base ? base.z.seat + (result.layers.length - 1) * t : result.layers.length * t;
+    const insert = base && base.kind === 'buildings';
+    // with a printed base, the wood sits on its seat rather than on a full board;
+    // printed buildings put the whole wooden stack on their sheet
+    const z0 = (k) => (insert ? base.z.sheet + (k - 1) * t : base ? (k === 1 ? 0 : base.z.seat + (k - 2) * t) : (k - 1) * t);
+    group.userData.top = insert ? base.z.sheet + result.layers.length * t : base ? base.z.seat + (result.layers.length - 1) * t : result.layers.length * t;
+    const printedMeshes = (lg, label) => {
+      for (const tile of base.tiles) for (const p of tile.parts) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(p.mesh.pos, 3));
+        g.setIndex(new THREE.BufferAttribute(p.mesh.idx, 1));
+        g.computeVertexNormals();
+        const me = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85, metalness: 0, flatShading: true }));
+        me.castShadow = me.receiveShadow = true;
+        me.name = `${label} ${tile.n} ${p.name}`;
+        lg.add(me);
+      }
+    };
+    if (insert) {
+      const lg = new THREE.Group();
+      printedMeshes(lg, 'Printed buildings');
+      group.add(lg);
+      // explodes with layer 1: it sits just under it
+      group.userData.layers.push({ k: 0.5, z0: 0, group: lg, mesh: null, mats: null });
+    }
     for (const l of result.layers) {
       const k = l.n;
       const lg = new THREE.Group();
       lg.position.z = z0(k);
       if (l.printed && base) {
-        for (const tile of base.tiles) for (const p of tile.parts) {
-          const g = new THREE.BufferGeometry();
-          g.setAttribute('position', new THREE.BufferAttribute(p.mesh.pos, 3));
-          g.setIndex(new THREE.BufferAttribute(p.mesh.idx, 1));
-          g.computeVertexNormals();
-          const me = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: p.color, roughness: 0.85, metalness: 0, flatShading: true }));
-          me.castShadow = me.receiveShadow = true;
-          me.name = `Printed base ${tile.n} ${p.name}`;
-          lg.add(me);
-        }
+        printedMeshes(lg, 'Printed base');
         group.add(lg);
         group.userData.layers.push({ k, z0: z0(k), group: lg, mesh: null, mats: null });
         continue;

@@ -112,6 +112,9 @@
         }
         continue;
       }
+      if (l.n === 1 && !o.only && result.base && result.base.kind === 'buildings' && result.base.regions.buildings.length) {
+        out.push(`<path d="${svgPathData(result.base.regions.buildings, H, true)}" fill="${result.base.colors.buildings}" fill-rule="evenodd"/>`);
+      }
       const d = svgPathData(l.board, H, true);
       const grain = o.grain !== false && mat(l.n).wood ? ' filter="url(#lm-grain)"' : '';
       out.push(`<g${l.n > 1 && !o.only ? ' filter="url(#lm-sh)"' : ''}><path d="${d}" fill="${col(l.n)}" fill-rule="evenodd"${grain}/></g>`);
@@ -266,10 +269,12 @@
 
   // ---------- instructions ----------
   const matOf = (s, k) => MATERIALS[(s.materials || [])[k - 1]] || MATERIALS.birch;
+  /** Is layer 1 3D-printed (the colour plate), rather than wood? Printed buildings keep it wood. */
+  const plateBase = (s) => !!s.printBase && s.printBase.kind !== 'buildings';
   /** "At a glance" rows: material per layer + a shopping list. */
   function materialRows(s, N) {
     const per = [];
-    const printed = !!s.printBase;
+    const printed = plateBase(s);
     for (let k = N; k >= 1; k--) per.push(`Layer ${k}: <b>${k === 1 && printed ? '3D-printed in colour' : matOf(s, k).name}</b>`);
     const counts = new Map();
     for (let k = printed ? 2 : 1; k <= N; k++) { const b = matOf(s, k).buy; counts.set(b, (counts.get(b) || 0) + 1); }
@@ -280,7 +285,7 @@
   }
   function paintSteps(s, N) {
     const painted = [];
-    for (let k = s.printBase ? 2 : 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
+    for (let k = plateBase(s) ? 2 : 1; k <= N; k++) if (matOf(s, k).paint) painted.push(`layer ${k} (${matOf(s, k).paint})`);
     if (!painted.length) return '';
     return `<li>Paint ${painted.join(', ')} after cutting and before gluing. Spray paint gives the smoothest finish; let it dry fully.</li>`;
   }
@@ -310,10 +315,28 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
 <p class="note">Plate: ${f3(z.top)} mm thick at the blocks, ${f3(z.seat)} mm under the wood. Clearance around the wood: ${f3(P.clearance)} mm per side. If the lattice is too tight, raise the clearance in mapsrkool and print again.</p>`;
   }
 
+  /** Instructions for the printed buildings that stand through layer 1. */
+  function insertSection(base, s, files) {
+    const nT = base.tiles.length, z = base.z, P = base.settings;
+    const tileRows = (files.base || []).map(({ tile, mf }) => `<tr><td><b>${tile.n}</b></td><td><code>${mf}</code></td><td>${f3(tile.bbox.x1 - tile.bbox.x0)} × ${f3(tile.bbox.y1 - tile.bbox.y0)} mm${nT > 1 ? `, column ${tile.col}, row ${tile.row} (from the bottom left)` : ''}</td></tr>`).join('');
+    return `<h2>Printing the buildings</h2>
+<p>Layer 1 is wood, with ${base.count} window${base.count === 1 ? '' : 's'} cut through it where the buildings are. The buildings are printed standing on a thin sheet that goes under layer 1: they come up through the windows and stand at their real height above the wood${P.bScale && +P.bScale !== 1 ? ` (× ${+P.bScale})` : ''}. Buildings that touch, or stand too close to leave a strong strip of wood between them, share a window; ones too small to cut cleanly are left out${base.kept < 1 ? ` (${Math.round(base.kept * 100)}% of the buildings' area made it in)` : ''}.</p>
+<table><tr><th>Piece</th><th>File</th><th>Size</th></tr>${tileRows}</table>
+${nT > 1 ? `<p>The sheet is bigger than your printer, so it is split into ${nT} pieces along seams that steer around the buildings. <code>print/buildings-layout.svg</code> shows where each goes.</p><div class="preview"><img src="print/buildings-layout.svg" style="width:100%" alt="layout of the building pieces"></div>` : ''}
+<ol>
+<li>Print in <b>one filament</b>: only the buildings show, so pick one colour for all of them. Matte white, warm grey or a stone colour reads like an architect's model next to wood.</li>
+<li>Use <b>0.2 mm layers</b>, 2–3 walls and 15% infill. No supports are needed. A smooth build plate gives the sheet a flat underside.</li>
+<li>The single-colour STL and the 3MF are the same model; use whichever your slicer likes.</li>
+</ol>
+<p class="note">Sheet: ${f3(z.sheet)} mm. The wood sits on it, so the buildings rise ${f3(z.surface)} mm before they reach the top of layer 1, and up to ${f3(z.roof - z.surface)} mm above it. Each window is ${f3(P.clearance)} mm bigger than its buildings on every side; if they bind, raise the clearance in mapsrkool and cut layer 1 again.</p>`;
+  }
+
   function readme(result, s, meta, files) {
     const N = result.layers.length;
     const base = result.base;
-    const first = base ? 2 : 1; // first laser-cut layer
+    const insert = !!base && base.kind === 'buildings';
+    const plate = !!base && !insert;
+    const first = plate ? 2 : 1; // first laser-cut layer
     const rows = result.layers.map((l) => {
       if (l.printed && base) return `<tr><td><b>1</b></td><td><code>print/</code></td><td>3D-printed base in colour${base.tiles.length > 1 ? `, in ${base.tiles.length} tiles` : ''}. See <i>Printing the base</i> below.</td><td>3D print</td></tr>`;
       const name = layerName(l.n, N);
@@ -345,12 +368,12 @@ ${nT > 1 ? `<p>The plate is bigger than your printer, so it is split into ${nT} 
       const lab = ic.type === 'text' ? `Text “${esc(ic.text || '')}”` : `Icon ${esc(root.LMIcons && root.LMIcons.ICONS[ic.type] ? root.LMIcons.ICONS[ic.type].label : ic.type)}`;
       const mode = N === 1 && ic.mode !== 'engrave' ? 'engrave' : ic.mode;
       let how;
-      if (mode === 'engrave') how = base ? 'Printed in colour on the base where it shows between the wood, engraved where it crosses the wood' : 'Engraved on the surface';
+      if (mode === 'engrave') how = plate ? 'Printed in colour on the base where it shows between the wood, engraved where it crosses the wood' : 'Engraved on the surface';
       else if (s.style === 'lattice') how = mode === 'raised' ? `Solid wood, layers 2–${N}` : `Solid wood, layers 2–${Math.min(mode, N)}`;
       else how = mode === 'raised' ? 'Solid top: full height, with a cut gap around it on the top layer so it stands out (sits above any water or streets beneath it)' : `Cut away down to layer ${Math.min(mode, N - 1)}`;
       return `<tr><td>${lab} (${ic.size} mm) at ${(+ic.lat).toFixed(5)}, ${(+ic.lng).toFixed(5)}</td><td>${how}</td></tr>`;
     }).join('');
-    const totalT = (s.thickness * N - (base ? s.thickness - base.z.seat : 0)).toFixed(1);
+    const totalT = (insert ? s.thickness * N + base.z.sheet : s.thickness * N - (base ? s.thickness - base.z.seat : 0)).toFixed(1);
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>mapsrkool — ${esc(meta.place || 'map')} — start here</title>
 <style>
 body{font:15px/1.55 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;max-width:860px;margin:32px auto;padding:0 20px;color:#222}
@@ -370,7 +393,7 @@ ol li{margin:6px 0}.note{background:#fff8e6;border-left:4px solid #f0b400;paddin
 <tr><th>Finished size</th><td>${f3(s.W)} × ${f3(s.H)} mm (${inch(s.W)} × ${inch(s.H)}), ${s.shape === 'circle' ? 'round' : s.shape === 'hex' ? 'hexagon' : s.shape === 'custom' ? `custom outline${s.outline ? ` (${String(s.outline.label || '').replace(/^• /, '')})` : ''}` : 'rectangle'}</td></tr>
 <tr><th>Style</th><td>${s.style === 'lattice' ? 'Street lattice — the streets are the wood, on a backer board' : s.style === 'topo' ? 'Topographic — each layer is the land above one height' : 'Layered city blocks — streets and water are cut away'}</td></tr>
 ${topoRow(result, s, N)}
-<tr><th>Layers</th><td>${base ? `A 3D-printed base plus ${N - 1} board${N > 2 ? 's' : ''}` : `${N} board${N > 1 ? 's' : ''}`} of ${s.thickness} mm material → about ${totalT} mm thick when glued</td></tr>
+<tr><th>Layers</th><td>${insert ? `${N} board${N > 1 ? 's' : ''} of ${s.thickness} mm material on a ${f3(base.z.sheet)} mm printed sheet of buildings` : base ? `A 3D-printed base plus ${N - 1} board${N > 2 ? 's' : ''} of ${s.thickness} mm material` : `${N} board${N > 1 ? 's' : ''} of ${s.thickness} mm material`} → about ${totalT} mm thick when glued${insert ? ', with the buildings standing above that' : ''}</td></tr>
 ${materialRows(s, N)}
 <tr><th>Area shown</th><td>${esc(meta.areaText || '')}<br><small>Centre ${esc(meta.center || '')}</small></td></tr>
 ${s.label && s.label.on && (s.label.title || (s.label.showSub && s.label.sub)) ? `<tr><th>Title</th><td>“${esc(s.label.title)}”${s.label.showSub && s.label.sub ? ` / “${esc(s.label.sub)}”` : ''} — ${s.label.mode === 'cut' && N >= 2 ? 'cut out of the upper layers so the bottom layer shows through the letters (keep the loose centres of letters like O and A and glue them back in place)' : 'engraved on the top layer'}</td></tr>` : ''}
@@ -422,12 +445,14 @@ ${files.glb ? `<p><b>3D model:</b> <code>model.glb</code> is a real-size 3D mode
 <p>Because every file has the same page size and the same blank margin, the jobs land in the same place on the bed. Use the same print position (e.g. top-left) for all three. If your driver does offer <b>Combined</b> mode with <b>Color Mapping</b> (red = cut, blue = light vector, black = engrave), you can print the single file from <code>svg/</code> instead.</p>
 <div class="note"><b>Speeds/power:</b> start from Epilog's recommended settings for your wattage and wood, and do a small test cut first. Thin pieces (narrow city blocks) can char easily — a little extra speed with air assist on helps.</div>
 
-${base ? printSection(base, s, files) : ''}
+${insert ? insertSection(base, s, files) : base ? printSection(base, s, files) : ''}
 <h2>Assembly</h2>
 <ol>
-${paintSteps(s, N)}<li>${base ? `Lay the printed base flat${base.tiles.length > 1 ? ', with its tiles side by side in the numbered order shown in <code>print/base-layout.svg</code>' : ''}. The raised blocks show exactly where the lattice goes.` : s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
-${N > 1 ? `<li>${base ? `Drop layer 2 onto the base so the raised blocks poke up through its gaps. Glue it down with a few dots of CA glue or a thin layer of wood glue on the base.${base.tiles.length > 1 ? ' The wood bridges the tile joins and holds the tiles together.' : ''}` : `Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.`} ${base ? '' : s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
+${paintSteps(s, N)}${insert ? `<li>Lay the printed sheet flat, buildings up${base.tiles.length > 1 ? `, with its pieces side by side in the numbered order shown in <code>print/buildings-layout.svg</code>` : ''}.</li>
+<li>Lower layer 1 onto it so every building comes up through its window, and glue it to the sheet with a few dots of CA glue or a thin layer of wood glue.${base.tiles.length > 1 ? ' The wood bridges the joins and holds the pieces together.' : ''}</li>` : ''}<li>${insert ? (N > 1 ? 'Glue layer 2 (the street lattice) onto layer 1, lining up the outer edges' + (s.border > 0 ? ' and the border rim' : '') + '. The buildings stand in the gaps between the streets.' : 'Done: press it flat while the glue dries.') : base ? `Lay the printed base flat${base.tiles.length > 1 ? ', with its tiles side by side in the numbered order shown in <code>print/base-layout.svg</code>' : ''}. The raised blocks show exactly where the lattice goes.` : s.style === 'lattice' && N > 1 ? `Lay the backer (layer 1) flat. The blue score lines on it show where the street lattice goes — they'll be hidden under the streets.` : `Lay layer 1 flat. ${N > 1 ? 'The blue score lines show exactly where each piece of layer 2 goes.' : ''}`}</li>
+${N > 1 && !insert ? `<li>${base ? `Drop layer 2 onto the base so the raised blocks poke up through its gaps. Glue it down with a few dots of CA glue or a thin layer of wood glue on the base.${base.tiles.length > 1 ? ' The wood bridges the tile joins and holds the tiles together.' : ''}` : `Glue layer 2 on top, lining up the outer edges${s.border > 0 ? ' and the border rim' : ''}.`} ${base ? '' : s.style === 'lattice' ? 'Line the lattice up on the score lines; glue only where it touches.' : 'Small pieces (city blocks) go onto their score-line outlines.'} Wood glue spread thin, or spray adhesive, works well; a few drops of CA glue help with the tiny pieces.</li>
 <li>Continue up to layer ${N}. Press under a flat weight while it dries.</li>` : ''}
+${N > 2 && insert ? `<li>Continue up to layer ${N}. Press under a flat weight while it dries, resting the weight on the border rather than on the buildings.</li>` : ''}
 ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>The four ${s.pins.d} mm holes in the corners line up through every layer — push dowels or toothpicks through them while gluing to keep everything registered.</li>` : ''}
 <li>Optional: stain or paint individual layers <i>before</i> gluing (e.g. blue water on layer 1).</li>
 </ol>
@@ -470,7 +495,7 @@ ${s.pins && s.pins.on && s.shape === 'rect' && s.border >= s.pins.d + 2 ? `<li>T
     }
     if (result.base && root.LMPrintBase) {
       files.base = await root.LMPrintBase.addToZip(folder, result.base, meta, onStatus);
-      folder.file('print/base-layout.svg', root.LMPrintBase.previewSVG(result.base, s).replace('<svg ', '<svg width="' + f3(s.W) + 'mm" height="' + f3(s.H) + 'mm" ').replace(/ width="100%" height="100%"/, ''));
+      folder.file(`print/${result.base.kind === 'buildings' ? 'buildings' : 'base'}-layout.svg`, root.LMPrintBase.previewSVG(result.base, s).replace('<svg ', '<svg width="' + f3(s.W) + 'mm" height="' + f3(s.H) + 'mm" ').replace(/ width="100%" height="100%"/, ''));
     }
     if (root.LMRender3D && root.THREE && root.THREE.GLTFExporter) {
       try {

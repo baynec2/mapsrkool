@@ -39,6 +39,7 @@
       { key: 'filament', label: 'Filament (PLA)', unit: '$/kg', value: 25, note: 'Bambu PLA Basic is ≈ $23/kg for one spool, ≈ $15/kg in 10-packs (Fabbaloo, Jan 2026).' },
       { key: 'color_waste', label: 'Colour changes (purge waste)', unit: '×', value: 1.3, note: 'Multi-colour prints flush filament at every colour change.' },
       { key: 'g_per_cm2', label: 'Filament per area of printed base', unit: 'g/cm²', value: 0.2, note: 'A ≈ 3 mm plate at ~15% infill with solid top, bottom and walls.' },
+      { key: 'g_per_cm2_bldg', label: 'Filament per area of printed buildings', unit: 'g/cm²', value: 0.2, note: 'A ≈ 1.2 mm sheet under the wood, with the buildings standing on it. One colour, so no purge waste.' },
       { key: 'g_per_cm2_full', label: 'Filament per area of a fully printed map', unit: 'g/cm²', value: 0.3, note: 'Base plate plus streets, water and buildings standing on it.' },
       { key: 'buildings_mult', label: 'Buildings standing to real height', unit: '×', value: 1.35, note: 'Extra filament and time for tall buildings.' },
       { key: 'terrain_mult', label: 'Hills and terrain', unit: '×', value: 1.4, note: 'A thicker plate where the ground rises.' },
@@ -130,7 +131,8 @@
       const N = Math.max(1, Math.round(num(s.layers, 1)));
       const thick = num(s.thickness, 3) > 4.5 ? R.thick_mult : 1;
       const mats = Array.isArray(s.materials) ? s.materials : [];
-      const based = s.style === 'lattice' && !!s.printBase; // the printed base replaces the bottom board
+      const insert = s.style === 'lattice' && !!s.printBase && s.printBase.kind === 'buildings'; // printed buildings under a wooden layer 1
+      const based = s.style === 'lattice' && !!s.printBase && !insert; // the printed base replaces the bottom board
       let wood = 0;
       const names = [];
       for (let k = based ? 1 : 0; k < N; k++) {
@@ -143,7 +145,8 @@
       add(`Wood: ${names.length} board${names.length === 1 ? '' : 's'} (${kinds.join(', ')})`, wood);
 
       const perLayer = { lattice: R.min_lattice, blocks: R.min_blocks, topo: R.min_topo }[s.style] || R.min_lattice;
-      let laserMin = (N - 1) * perLayer * mapSqft + (based ? perLayer * mapSqft : R.min_base * mapSqft);
+      // layer 1 is a plain backer, unless the printed base replaces it or it has windows cut for printed buildings
+      let laserMin = (N - 1) * perLayer * mapSqft + (based || insert ? perLayer * mapSqft : R.min_base * mapSqft);
       laserMin += (titled ? R.min_title : 0) + icons * R.min_icon;
       add(`Laser cutting and engraving (about ${Math.round(laserMin)} min)`, laserMin * R.laser_rate);
 
@@ -152,6 +155,11 @@
         if (s.printBase.buildings === 'real') grams *= R.buildings_mult;
         grams *= R.color_waste;
         add('3D-printed colour base', (grams / 1000) * R.filament + (grams / R.g_per_hour) * R.print_rate + labour(R.lab_print));
+      }
+      if (insert) {
+        let grams = mapSqft * 929.03 * R.g_per_cm2_bldg;
+        if (num(s.printBase.bScale, 1) > 1.2) grams *= R.buildings_mult;
+        add('3D-printed buildings', (grams / 1000) * R.filament + (grams / R.g_per_hour) * R.print_rate + labour(R.lab_print));
       }
       add('Assembly and finishing', labour(R.lab_setup + R.lab_weed * mapSqft * N + R.lab_glue * N + R.lab_finish) + R.supplies);
     }

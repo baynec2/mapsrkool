@@ -324,6 +324,16 @@
     const wood = lattice && s.wood ? s.wood : null;
     if (wood) for (let k = 2; k <= N; k++) if (wood.layers[k]) boards[k] = wood.layers[k].board;
 
+    // printed buildings through a wooden layer 1: cut a window for each group of buildings
+    const P = s.printBase;
+    let insert = null;
+    if (lattice && N >= 2 && P && P.on && P.kind === 'buildings' && root.LMPrintBase && root.LMPrint) {
+      onStatus && onStatus('Fitting the printed buildings…');
+      insert = root.LMPrintBase.buildInsert({ s, frame, inner, board2: boards[2], pins, buildings3d: buildingFootprints(data, s, inner) });
+      warnings.push(...insert.warnings);
+      if (insert.holes.length) boards[1] = G.difference(boards[1], insert.holes);
+    }
+
     // where the loose pieces of each board go: engraved on the board below, just inside
     // their outline so the mark is hidden once they're glued down
     const marksFor = (k) => {
@@ -367,6 +377,8 @@
       const marks = marksFor(k);
       if (marks.paths.length) eng = eng.concat(marks.paths);
       eng = eng.length ? G.dropSmall(G.clean(G.union(eng), 0.01), 0.1) : [];
+      // keep engraving clear of the windows for printed buildings: a sliver of a building's edge beside one looks like a smudge
+      if (k === 1 && insert && insert.holes.length && eng.length) eng = G.dropSmall(G.difference(eng, G.offset(insert.holes, 0.6, 'round')), 0.1);
       // alignment guides: outline of the next layer's holes, scored lightly
       let score = [];
       if (s.guides && k < N) {
@@ -400,8 +412,8 @@
         : { n: k, board: boards[k], visible, cut, score, outline, engrave: eng, pieces: countPieces(boards[k]), marks: marks.paths.length ? marks.n : 0 });
     }
     // 3D-printed backer: layer 1 becomes a coloured plate instead of a board
-    let base = null;
-    if (lattice && N >= 2 && s.printBase && s.printBase.on && root.LMPrintBase && root.LMPrint) {
+    let base = insert;
+    if (!insert && lattice && N >= 2 && P && P.on && P.kind !== 'buildings' && root.LMPrintBase && root.LMPrint) {
       onStatus && onStatus('Shaping the printed base…');
       base = root.LMPrintBase.build({
         s, frame, inner, board2: boards[2], geom, iconsEngrave: icons.engraveText.length ? G.difference(icons.engrave, icons.engraveText) : icons.engrave,
@@ -420,12 +432,13 @@
   }
 
   /**
-   * Footprints with real heights for a printed base that stands buildings up:
-   * [{ g: Clipper paths, h: metres }], or null when it shows them flat.
+   * Footprints with real heights for a printed base that stands buildings up (or prints only
+   * the buildings): [{ g: Clipper paths, h: metres }], or null when it shows them flat.
    */
   function buildingFootprints(data, s, inner) {
     const P = s.printBase, c = s.cats.buildings;
-    if (!P || P.buildings !== 'real' || !(s.mmPerM > 0) || !c || !c.on || typeof c.mode === 'number') return null;
+    if (!P || (P.buildings !== 'real' && P.kind !== 'buildings') || !c || !c.on || typeof c.mode === 'number') return null;
+    if (P.kind !== 'buildings' && !(s.mmPerM > 0)) return null;
     const hs = data.buildingHeights || [];
     const out = [];
     (data.areas.buildings || []).forEach((rings, i) => {

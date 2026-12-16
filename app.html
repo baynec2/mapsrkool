@@ -175,18 +175,24 @@
       </label>
       <div id="stackDiagram" class="stack-diagram" aria-hidden="true"></div>
       <div class="pbase lat-only" id="pbaseBox">
-        <label class="check"><input type="checkbox" id="pbOn"> <span class="maker-only"><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span><span class="order-only"><b>Colour 3D-printed base</b> instead of a wooden backer: land, water and parks in colour, showing between the wooden streets</span></label>
+        <div class="pb-kind" id="pbKind" role="radiogroup" aria-label="Layer 1">
+          <label class="check"><input type="radio" name="pbKind" value="none"> <span><b>Wooden backer</b></span></label>
+          <label class="check"><input type="radio" name="pbKind" value="buildings"> <span class="maker-only"><b>Wood with 3D-printed buildings</b>: windows cut in layer 1, and the buildings, printed on a thin sheet underneath, stand up through them (one filament)</span><span class="order-only"><b>Wood with 3D-printed buildings</b>: the buildings stand up through windows in the wooden base, at their real height, like an architect's model</span></label>
+          <label class="check"><input type="radio" name="pbKind" value="plate"> <span class="maker-only"><b>3D-print the backer</b> in colour (AMS) instead of cutting layer 1</span><span class="order-only"><b>Colour 3D-printed base</b> instead of a wooden backer: land, water and parks in colour, showing between the wooden streets</span></label>
+        </div>
         <button type="button" class="link wood-btn maker-only" id="woodBtn">Make a base for wood you've already cut…</button>
         <input type="file" id="woodFile" accept=".zip,application/zip" hidden>
         <div class="wood-note maker-only" id="woodNote" hidden></div>
         <div id="pbFields">
-          <p class="hint small order-only">Pick a colour for each area. The base is printed to fit your map exactly, and the wooden streets sit on top.</p>
-          <p class="hint small maker-only">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
+          <p class="hint small order-only pb-plate">Pick a colour for each area. The base is printed to fit your map exactly, and the wooden streets sit on top.</p>
+          <p class="hint small order-only pb-bldg">Buildings that touch share a window; ones too small to cut cleanly are left out. Pick the colour they're printed in.</p>
+          <p class="hint small maker-only pb-bldg">Buildings that touch, or stand too close to leave a strong strip of wood, share a window; ones too small to cut cleanly are left out (and engraved, if buildings are set to engrave). The sheet tiles along seams that steer around the buildings.</p>
+          <p class="hint small maker-only pb-plate">The colours show through the gaps between the wooden streets. The city blocks rise slightly into the lattice so the wood drops into place, and a plate bigger than your bed is split into tiles along streets, so the joins are hidden under the wood.</p>
           <label class="field maker-only">Printer
             <select id="pbPrinter"></select>
           </label>
           <table class="feat print-feat" id="pbTable"><thead><tr><th>Area</th><th>Colour</th></tr></thead><tbody></tbody></table>
-          <div class="row2">
+          <div class="row2 pb-plate">
             <label class="field">Water
               <select id="pbWater">
                 <option value="bathy">Sunk to sea-floor depth</option>
@@ -197,7 +203,7 @@
             <label class="field maker-only">Plate thickness (mm)<input id="pbTop" type="number" min="1.6" max="10" step="0.2"></label>
           </div>
           <div class="row2">
-            <label class="field">Buildings
+            <label class="field pb-plate">Buildings
               <select id="pbBldg">
                 <option value="flat">Flat (colour only)</option>
                 <option value="real">Raised to their real height</option>
@@ -208,19 +214,28 @@
           <details class="adv maker-only">
             <summary>Fit and depth</summary>
             <div class="row2">
-              <label class="field">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2">
+              <label class="field pb-plate">Blocks stand up (mm)<input id="pbRecess" type="number" min="0" max="2" step="0.2">
                  <small>How far the printed city blocks rise into the gaps of the wood. Raise it for more grip, lower it if the wood won't sit flat.</small></label>
               <label class="field">Clearance per side (mm)<input id="pbClear" type="number" min="0" max="1" step="0.05">
-                 <small>The gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</small></label>
+                 <small class="pb-plate">The gap left around the wood. If the lattice is tight, raise it a little; printers vary by about ±0.1 mm.</small>
+                 <small class="pb-bldg">How much bigger each window is than its buildings. If they bind, raise it a little; printers vary by about ±0.1 mm.</small></label>
+              <label class="field pb-bldg">Sheet under the wood (mm)<input id="pbSheet" type="number" min="0.6" max="3" step="0.2">
+                 <small>The printed sheet the buildings stand on. Thicker is stiffer; it adds to the map's thickness.</small></label>
             </div>
-            <div class="row2" id="pbWaterRow">
+            <div class="row2 pb-bldg">
+              <label class="field">Narrowest window (mm)<input id="pbMinHole" type="number" min="0.8" max="6" step="0.1">
+                 <small>Buildings narrower than this are left out. Lower it for more buildings, if your laser cuts small holes cleanly.</small></label>
+              <label class="field">Wood between windows (mm)<input id="pbWeb" type="number" min="0.6" max="4" step="0.1">
+                 <small>The thinnest strip of wood left between two windows, or a window and a street. Closer buildings share a window.</small></label>
+            </div>
+            <div class="row2 pb-plate" id="pbWaterRow">
               <label class="field">Shallowest water (mm below streets)<input id="pbWMin" type="number" min="0" max="5" step="0.2">
                  <small>How far the shallowest water sits below the wood. More makes shorelines stand out.</small></label>
               <label class="field">Deepest water (mm below streets)<input id="pbWMax" type="number" min="0" max="8" step="0.2">
                  <small>How far the deepest water sits below. The gap between the two sets how dramatic the depth looks.</small></label>
             </div>
             <div class="row2">
-              <label class="field">Shortest building (mm above the blocks)<input id="pbBMin" type="number" min="0.2" max="5" step="0.2">
+              <label class="field"><span>Shortest building (mm above the <span class="pb-plate">blocks</span><span class="pb-bldg">wood</span>)</span><input id="pbBMin" type="number" min="0.2" max="5" step="0.2">
                  <small>Small buildings are raised at least this much so they still show. Raise it if low buildings disappear.</small></label>
             </div>
           </details>

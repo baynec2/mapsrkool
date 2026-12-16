@@ -70,6 +70,9 @@
     st.printBase = Object.assign(D, sp, { colors: Object.assign(D.colors, sp.colors || {}) });
   }
   const printedBase = () => st.style === 'lattice' && st.layers >= 2 && st.printBase.on;
+  // two kinds: layer 1 printed in colour (the plate), or wood with printed buildings standing through it
+  const plateBase = () => printedBase() && st.printBase.kind !== 'buildings';
+  const bldgBase = () => printedBase() && st.printBase.kind === 'buildings';
   const PRINT_CAT = { roads_major: 'roads', roads_minor: 'roads', roads_service: 'roads' };
   /** Is this OSM category used by the current mode? */
   const catOn = (k) => (st.mode === 'print' ? !!st.print.on[PRINT_CAT[k] || k] : st.cats[k].on);
@@ -459,7 +462,8 @@
       sel.setAttribute('aria-label', `material for layer ${k}`);
       sel.innerHTML = Object.entries(LMExport.MATERIALS).map(([key, m]) => `<option value="${key}">${m.name}</option>`).join('');
       sel.value = st.materials[k - 1];
-      if (k === 1 && printedBase()) {
+      if (k === 1 && bldgBase()) d.textContent += ' — windows for the 3D-printed buildings';
+      if (k === 1 && plateBase()) {
         d.style.background = `linear-gradient(90deg, ${st.printBase.colors.water}, ${st.printBase.colors.land} 45%, ${st.printBase.colors.parks})`;
         d.classList.remove('dark');
         d.textContent = 'Layer 1 (bottom) — 3D-printed in colour';
@@ -483,14 +487,16 @@
           const txt = N === 1 ? 'Cut as lattice' : N === 2 ? 'Raised' : k === N ? 'Raised, tallest' : ordering() ? `Raised, ${k === 2 ? 'lowest' : `level ${k - 1}`}` : `Raised to layer ${k}`;
           opts.push(`<option value="${k}">${txt}${!ordering() && N > 2 && k === N ? ` (layer ${k})` : ''}</option>`);
         }
-        if (printedBase()) opts.push(`<option value="${typeof cs.mode === 'number' ? 'outline' : cs.mode}">Coloured on the base</option>`);
+        if (plateBase()) opts.push(`<option value="${typeof cs.mode === 'number' ? 'outline' : cs.mode}">Coloured on the base</option>`);
+        else if (bldgBase() && c.key === 'buildings') opts.push(`<option value="engrave">3D-printed (small ones engraved)</option>`, `<option value="outline">3D-printed (small ones drawn as a line)</option>`);
         else opts.push(`<option value="outline">Drawn as a line</option>`, `<option value="engrave">Engraved (darker)</option>`);
       } else {
         opts.push(`<option value="engrave">Engraved on top</option>`, `<option value="outline">Drawn as a line</option>`);
         if (c.key === 'water') for (let k = 2; k < N; k++) opts.push(`<option value="depth:${k}">${ordering() ? 'Shows its real depth' + (N > 3 ? ` (${k} steps)` : '') : `Depth bands → layers 1–${k}`}</option>`);
         for (let k = 1; k < N; k++) opts.push(`<option value="${k}">${ordering() ? (k === 1 ? 'Sunk, deepest' : `Sunk ${N - k} level${N - k === 1 ? '' : 's'}`) : `Cut to layer ${k}`}</option>`);
       }
-      const swc = printedBase() && typeof cs.mode !== 'number' ? (st.printBase.colors[PB_COLOR[c.key]] || st.printBase.colors.land)
+      const swc = bldgBase() && c.key === 'buildings' && typeof cs.mode !== 'number' ? st.printBase.colors.buildings
+        : plateBase() && typeof cs.mode !== 'number' ? (st.printBase.colors[PB_COLOR[c.key]] || st.printBase.colors.land)
         : levelOf(cs.mode) != null ? woodColor(isDepth(cs.mode) ? 1 : Math.min(cs.mode, N), N) : cs.mode === 'outline' ? 'transparent;border:1.5px solid #4f7fa3' : '#3b2412';
       tr.innerHTML =
         `<td><input type="checkbox" ${cs.on ? 'checked' : ''} aria-label="include ${c.label}"></td>` +
@@ -517,6 +523,11 @@
     $('minStrip').value = st.minStrip; $('msOut').textContent = (+st.minStrip).toFixed(1);
     $('looseMin').value = st.looseMin;
   }
+  /** Height of the glued-up wood: a printed plate replaces most of layer 1; printed buildings add their sheet. */
+  function stackThickness() {
+    const N = result.layers.length, b = result.base;
+    return b && b.kind === 'buildings' ? built.thickness * N + b.z.sheet : built.thickness * N - (b ? built.thickness - b.z.seat : 0);
+  }
   const PB_COLOR = { water: 'water', parks: 'parks', buildings: 'buildings', roads_major: 'streets', roads_minor: 'streets', roads_service: 'streets', paths: 'streets', rail: 'streets' };
   // ---------------- printed backer ----------------
   const PB_ROWS = [
@@ -530,21 +541,25 @@
     { key: 'labels', label: 'Text labels' },
   ];
   function renderPrintBaseUI() {
-    const P = st.printBase;
+    const P = st.printBase, bldg = P.kind === 'buildings';
     $('pbaseBox').classList.toggle('off', st.layers < 2);
-    $('pbOn').checked = P.on; $('pbOn').disabled = st.layers < 2;
+    const kind = !P.on ? 'none' : bldg ? 'buildings' : 'plate';
+    for (const r of document.querySelectorAll('input[name="pbKind"]')) { r.checked = r.value === kind; r.disabled = st.layers < 2 && r.value !== 'none'; }
     $('pbFields').hidden = !printedBase();
+    $('pbFields').classList.toggle('k-bldg', bldg); $('pbFields').classList.toggle('k-plate', !bldg);
+    $('pbSheet').value = P.sheet; $('pbMinHole').value = P.minHole; $('pbWeb').value = P.web;
     $('pbPrinter').value = P.printer;
     $('pbWater').value = P.water;
     $('pbTop').value = P.top; $('pbRecess').value = P.recess; $('pbClear').value = P.clearance;
     $('pbWMin').value = P.waterMin; $('pbWMax').value = P.waterMax;
     $('pbBldg').value = P.buildings; $('pbBScale').value = P.bScale; $('pbBMin').value = P.bMin;
-    $('pbBScaleRow').hidden = P.buildings !== 'real';
+    $('pbBScaleRow').hidden = P.buildings !== 'real' && !bldg;
     $('pbWaterRow').hidden = P.water === 'level';
     $('pbWMax').disabled = P.water !== 'bathy';
     const tb = $('pbTable').querySelector('tbody');
     tb.innerHTML = '';
     for (const r of PB_ROWS) {
+      if (bldg && r.key !== 'buildings') continue; // only the buildings show
       const tr = document.createElement('tr');
       tr.innerHTML = `<td>${r.label}</td><td><input type="color" value="${P.colors[r.key]}" aria-label="${r.label} colour"></td>`;
       const col = tr.querySelector('input');
@@ -564,7 +579,15 @@
     renderPreview();
   }
   $('pbPrinter').innerHTML = LMPrint.PRINTERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  $('pbOn').addEventListener('change', () => { st.printBase.on = $('pbOn').checked; renderPrintBaseUI(); renderLayerUI(); changed(); });
+  for (const r of document.querySelectorAll('input[name="pbKind"]')) r.addEventListener('change', () => {
+    if (!r.checked) return;
+    st.printBase.on = r.value !== 'none';
+    if (r.value !== 'none') st.printBase.kind = r.value;
+    // printed buildings need the buildings, and not raised in wood
+    const b = st.cats.buildings;
+    if (r.value === 'buildings' && (!b.on || typeof b.mode === 'number')) { b.on = true; b.mode = 'engrave'; }
+    renderPrintBaseUI(); renderLayerUI(); changed(r.value === 'buildings' && !(raw && raw.cats.has('buildings')));
+  });
   $('pbPrinter').addEventListener('change', () => { st.printBase.printer = $('pbPrinter').value; changed(); });
   $('pbWater').addEventListener('change', () => { st.printBase.water = $('pbWater').value; renderPrintBaseUI(); changed(); });
   $('pbBldg').addEventListener('change', () => { st.printBase.buildings = $('pbBldg').value; renderPrintBaseUI(); changed(); });
@@ -576,6 +599,7 @@
   pbNum('pbTop', 'top', 1.6, 10); pbNum('pbRecess', 'recess', 0, 2); pbNum('pbClear', 'clearance', 0, 1);
   pbNum('pbWMin', 'waterMin', 0, 5); pbNum('pbWMax', 'waterMax', 0, 8);
   pbNum('pbBScale', 'bScale', 0.25, 20); pbNum('pbBMin', 'bMin', 0.2, 5);
+  pbNum('pbSheet', 'sheet', 0.6, 3); pbNum('pbMinHole', 'minHole', 0.8, 6); pbNum('pbWeb', 'web', 0.6, 4);
 
   function renderDepthOpts() {
     const box = $('depthOpts');
@@ -804,7 +828,7 @@
     if (st.style === 'lattice') {
       o.push(['raised', 'Solid, full height']);
       for (let k = 2; k < N; k++) o.push([String(k), `Solid up to layer ${k}`]);
-      o.push(['engrave', printedBase() ? 'Printed in colour on the base' : 'Engrave']);
+      o.push(['engrave', plateBase() ? 'Printed in colour on the base' : 'Engrave']);
     } else {
       if (N > 1) o.push(['raised', 'Solid top, outlined']);
       o.push(['engrave', 'Engrave on surface']);
@@ -1152,7 +1176,7 @@
         ic.type === 'text' ? { text: ic.text || '', font: ic.font || 'oswald', angle: ic.angle || 0 } : {}));
       // the base: keep the fit it was made with, if it had one
       if (s.printBase) st.printBase = Object.assign(st.printBase, JSON.parse(JSON.stringify(s.printBase)), { colors: Object.assign({}, st.printBase.colors, s.printBase.colors || {}) });
-      st.printBase.on = true;
+      st.printBase.on = true; st.printBase.kind = 'plate';
       st.units = 'mm';
       if (meta.place) place = meta.place;
       wood = { name: file.name, bbox: Object.assign({}, meta.bbox, { wh: s.W / s.H }), W: s.W, H: s.H, N: s.layers, shape: s.shape, layers };
@@ -1235,7 +1259,7 @@
     return s;
   }
   const needDepth = () => (st.style !== 'lattice' && st.cats.water.on && isDepth(st.cats.water.mode) && st.layers >= 3)
-    || (printedBase() && st.printBase.water === 'bathy' && st.cats.water.on && typeof st.cats.water.mode !== 'number');
+    || (plateBase() && st.printBase.water === 'bathy' && st.cats.water.on && typeof st.cats.water.mode !== 'number');
   const needTopo = () => st.mode !== 'print' && st.style === 'topo';
   /** Land elevation (AWS terrain tiles): print terrain and topographic layers. */
   const needElev = () => (st.mode === 'print' ? st.print.terrain : needTopo());
@@ -1600,11 +1624,16 @@
         return `Layer 1: 3D-printed, ${nT === 1 ? 'one piece' : `${nT} tiles (${b.plan.nc} × ${b.plan.nr})`} · ${cols.size} colour${cols.size === 1 ? '' : 's'}` +
           (nT > 1 ? ` · ${Math.round(b.hidden * 100)}% of the joins under the wood` : '');
       }
+      if (l.n === 1 && result.base && result.base.kind === 'buildings') {
+        const b = result.base, nT = b.tiles.length;
+        return `Layer ${l.n}: ${l.pieces} piece${l.pieces === 1 ? '' : 's'} · ${b.count} window${b.count === 1 ? '' : 's'} for the buildings` +
+          `<br>Printed buildings: ${nT === 1 ? 'one piece' : `${nT} pieces (${b.plan.nc} × ${b.plan.nr})`} · ${Math.round(b.kept * 100)}% of the buildings' area · up to ${(b.z.roof - b.z.surface).toFixed(1)} mm above the wood`;
+      }
       if (l.fromZip) return `Layer ${l.n}: from the ZIP (already cut) · ${l.pieces} piece${l.pieces === 1 ? '' : 's'}`;
       const ops = [l.engrave.length ? 'engrave' : '', l.score.length ? 'score' : '', 'cut'].filter(Boolean).join(' + ');
       return `Layer ${l.n}: ${l.pieces} piece${l.pieces === 1 ? '' : 's'} · ${ops}`;
     });
-    const total = (built.thickness * N - (result.base ? built.thickness - result.base.z.seat : 0)).toFixed(1);
+    const total = stackThickness().toFixed(1);
     $('stats').hidden = false;
     $('stats').innerHTML = lines.join('<br>') + `<br>Total thickness ≈ ${total} mm` +
       result.warnings.map((w) => `<div class="w">⚠ ${w}</div>`).join('');
@@ -1650,6 +1679,8 @@
     mk('3D view', '3d');
     const sep = document.createElement('span'); sep.className = 'sep'; chips.appendChild(sep);
     result.layers.forEach((l) => mk(l.printed ? 'Printed base (layer 1)' : `Layer ${l.n} file${l.n === 1 ? ' (bottom)' : l.n === result.layers.length ? ' (top)' : ''}`, l.n));
+    if (result.base && result.base.kind === 'buildings') mk('Printed buildings', 'bldg');
+    else if (previewMode === 'bldg') previewMode = 'stack';
     const box = $('previewSvg');
     const is3d = previewMode === '3d';
     $('view3d').hidden = !is3d;
@@ -1669,7 +1700,7 @@
         }
         viewer.setModel(result, built);
         viewer.setVisible(true);
-        $('legend').innerHTML = `Drag to orbit, scroll to zoom, right-drag to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${(built.thickness * result.layers.length - (result.base ? built.thickness - result.base.z.seat : 0)).toFixed(1)} mm.`;
+        $('legend').innerHTML = `Drag to orbit, scroll to zoom, right-drag to pan. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} × ${stackThickness().toFixed(1)} mm.`;
       } catch (e) {
         console.error(e);
         $('legend').textContent = '3D view is not available in this browser (WebGL is turned off or unsupported).';
@@ -1681,6 +1712,13 @@
       $('legend').innerHTML = `What the glued-up map will look like${built.style === 'lattice' ? '' : ' (darker = deeper layer)'}. ${built.W.toFixed(0)} × ${built.H.toFixed(0)} mm.`;
       if (addPreviewHandles()) $('legend').innerHTML += ' <span>Drag an icon or text to move it; click it, then drag its corner to resize.</span>';
     } else {
+      if (previewMode === 'bldg') {
+        const b = result.base;
+        box.innerHTML = LMPrintBase.previewSVG(b, built);
+        $('legend').innerHTML = `<span><i style="background:${b.colors.buildings}"></i>Buildings (${b.count} window${b.count === 1 ? '' : 's'})</span><span><i style="background:#8f8a80"></i>Sheet under the wood</span>` +
+          (b.tiles.length > 1 ? `<span><i style="background:#ff3b6b;height:3px"></i>Joins (${b.tiles.length} pieces)</span>` : '');
+        return;
+      }
       const l = result.layers.find((x) => x.n === previewMode);
       if (l.printed && result.base) {
         const b = result.base;
@@ -1871,7 +1909,9 @@
       const style = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic' }[s.style] || s.style;
       out.push(`Made by: laser cut — ${style}, ${s.layers} layers of ${s.thickness} mm`, `Size: ${mm(s.W)} × ${mm(s.H)}, ${shapeName(s.shape, s.outline)}, border ${s.border} mm`);
       if (s.materials && s.materials.length) out.push(`Boards (bottom → top): ${s.materials.join(', ')}`);
-      if (result.base) out.push(`Printed base: yes (${result.base.tiles.length} tile${result.base.tiles.length === 1 ? '' : 's'})`);
+      if (result.base) out.push(result.base.kind === 'buildings'
+        ? `Printed buildings: yes, through ${result.base.count} windows in layer 1 (${result.base.tiles.length} piece${result.base.tiles.length === 1 ? '' : 's'})`
+        : `Printed base: yes (${result.base.tiles.length} tile${result.base.tiles.length === 1 ? '' : 's'})`);
     }
     const nI = (s.icons || []).filter((i) => i.type !== 'text').length, texts = (s.icons || []).filter((i) => i.type === 'text');
     if (nI) out.push(`Icons: ${nI}`);
@@ -2120,7 +2160,7 @@
     switch (sec.dataset.fold) {
       case 'place': return place ? place.split(',').slice(0, 2).join(',') : 'Move the map to choose the area';
       case 'size': { const w = units(st.W), h = units(st.H).replace(/ (in|mm)$/, ''); return `${w.replace(/ (in|mm)$/, '')} × ${h} ${st.units} · ${SHAPES[st.shape] || st.shape}`; }
-      case 'layers': { const sc = currentScheme(); return `${cap1(STYLES[st.style])} · ${st.layers} layer${st.layers === 1 ? '' : 's'} · ${printedBase() ? 'colour printed base' : sc === 'custom' ? 'your own woods' : LMExport.SCHEMES[sc].name.replace(/\s*\(.*\)/, '').toLowerCase()}`; }
+      case 'layers': { const sc = currentScheme(); return `${cap1(STYLES[st.style])} · ${st.layers} layer${st.layers === 1 ? '' : 's'} · ${plateBase() ? 'colour printed base' : bldgBase() ? '3D-printed buildings' : sc === 'custom' ? 'your own woods' : LMExport.SCHEMES[sc].name.replace(/\s*\(.*\)/, '').toLowerCase()}`; }
       case 'print': return `${st.print.terrain ? 'With hills' : 'Flat'} · buildings ×${st.print.bScale}`;
       case 'title': { const lg = st.mode !== 'print' && st.logo.rings ? ', with a logo' : '';
         if (!st.label.on) return lg ? 'A logo, no title' : 'No title';

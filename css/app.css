@@ -383,6 +383,10 @@ a { color: var(--link); }
 .order-sum { white-space: pre-wrap; font-size: 12px; line-height: 1.5; color: var(--ink-2); background: var(--well); border: 1px solid var(--rule); border-radius: var(--radius); padding: 8px 10px; }
 .order-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .order-actions button { height: 36px; padding: 0 16px; }
+.pb-kind { display: flex; flex-direction: column; gap: 2px; }
+.pb-kind .check { margin-top: 6px; align-items: flex-start; }
+.pb-kind .check input { margin-top: 3px; }
+#pbFields.k-bldg .pb-plate, #pbFields.k-plate .pb-bldg { display: none !important; }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .order-gift { padding: 8px 12px; border: 1px dashed var(--field-line, var(--rule)); border-radius: 8px; font-size: 13px; }
 .order-gift summary { cursor: pointer; color: var(--muted); }

@@ -21,6 +21,20 @@
  *     along seams that run under the wood wherever possible, so the joins
  *     are hidden.
  *
+ * A second kind (printBase.kind 'buildings') keeps layer 1 as a wooden board
+ * and prints only the buildings (buildInsert):
+ *
+ *   - Buildings that touch, or stand too close to leave a strong web of wood
+ *     between them, merge into one "window"; ones too small to cut cleanly
+ *     are left out. Each window is cut through the wooden layer 1, a little
+ *     bigger than the buildings it holds.
+ *   - A thin printed sheet goes under the wood, and the buildings rise from
+ *     it up through their windows to their real height above the wood (to the
+ *     map's scale, times a multiplier). The sheet holds every building in
+ *     register, so they all drop in at once. Only the buildings show, so it
+ *     prints in one filament.
+ *   - Big sheets are tiled along seams that steer around the buildings.
+ *
  * Units: mm, z up, z = 0 is the print bed.
  */
 (function (root) {
@@ -29,6 +43,7 @@
 
   const DEFAULTS = {
     on: false,
+    kind: 'plate',   // 'plate' (layer 1 printed in colour) | 'buildings' (wooden layer 1, printed buildings through it)
     top: 3.2,        // height of the raised blocks (total plate thickness on land)
     recess: 0.4,     // blocks stand this much above the seat
     clearance: 0.2,  // gap between the wood and the blocks, per side
@@ -40,6 +55,9 @@
     bScale: 1,       // building height multiplier (× real height at the map's scale)
     bMin: 0.6,       // shortest building stands this far above the blocks
     printer: '256x256',
+    sheet: 1.2,      // buildings kind: the printed sheet under the wood
+    web: 1.0,        // buildings kind: least wood left between two windows, or a window and a street
+    minHole: 1.4,    // buildings kind: narrowest window worth cutting
     colors: { land: '#e9e4d8', water: '#3f78b0', parks: '#6c9a4b', buildings: '#b9b2a3', streets: '#f4f1ea', title: '#1f2a36', icons: '#d3271f', labels: '#1f2a36' },
   };
   const PARTS = [
@@ -178,6 +196,73 @@
     return opts[0];
   }
 
+  /**
+   * Split a plate into printable tiles and mesh each one.
+   * cells: [{ key (colour part), paths, top(x,y), under?(x,y), flat, solid }]; open: where seams
+   * should not run. Returns { tiles, seams, plan, hidden (share of seam length outside open) }.
+   */
+  function cutTiles({ s, P, plate, open, cells, skin, warnings, maxZ }) {
+    const bed = String(P.printer || DEFAULTS.printer).split('x').map(Number);
+    const plan = planTiles(s.W, s.H, bed);
+    const seamsX = [], seamsY = [];
+    for (let c = 1; c < plan.nc; c++) seamsX.push(findSeam(open, s.W, s.H, 'x', (c * s.W) / plan.nc, plan.hx));
+    for (let r = 1; r < plan.nr; r++) seamsY.push(findSeam(open, s.W, s.H, 'y', (r * s.H) / plan.nr, plan.hy));
+    const big = G.rect(-100, -100, s.W + 100, s.H + 100);
+    const leftOf = seamsX.map((pts) => [G.toC(pts.concat([[-100, s.H + 100], [-100, -100]]))]);
+    const below = seamsY.map((pts) => [G.toC(pts.concat([[s.W + 100, -100], [-100, -100]]))]);
+    const fix = (p) => G.union(p); // normalise orientation
+    const cols = [], rows = [];
+    for (let c = 0; c < plan.nc; c++) cols.push(G.difference(c < plan.nc - 1 ? fix(leftOf[c]) : big, c > 0 ? fix(leftOf[c - 1]) : []));
+    for (let r = 0; r < plan.nr; r++) rows.push(G.difference(r < plan.nr - 1 ? fix(below[r]) : big, r > 0 ? fix(below[r - 1]) : []));
+    const gap = plan.nc * plan.nr > 1 ? 0.1 : 0; // printing tolerance between neighbouring tiles
+    const tiles = [];
+    const M = root.LMPrint;
+    for (let r = plan.nr - 1; r >= 0; r--) for (let c = 0; c < plan.nc; c++) {
+      let area = G.intersect(cols[c], rows[r]);
+      if (gap) area = G.offset(area, -gap, 'miter');
+      const footprint = G.intersect(plate, area);
+      if (!footprint.length) continue;
+      const parts = new Map();
+      const meshFor = (key) => { if (!parts.has(key)) parts.set(key, new M.Mesh()); return parts.get(key); };
+      for (const cell of cells) {
+        const piece = G.intersect(cell.paths, area);
+        if (!piece.length) continue;
+        // flat areas stay whole (no seams); sloped water is split so its surface can follow the depth
+        const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? Infinity : 8;
+        for (const chunk of M.subdivide(piece, sub)) {
+          if (cell.solid) { M.extrude(meshFor(cell.key), chunk, cell.top, () => 0, dens); continue; }
+          const under = cell.under || ((x, y) => cell.top(x, y) - skin);
+          M.extrude(meshFor('land'), chunk, under, () => 0, dens);
+          M.extrude(meshFor(cell.key), chunk, cell.top, under, dens);
+        }
+      }
+      const b = G.CL.Clipper.GetBounds(footprint), S = G.SCALE;
+      const bbox = { x0: b.left / S, y0: b.top / S, x1: b.right / S, y1: b.bottom / S };
+      const fits = (bbox.x1 - bbox.x0 <= plan.bw && bbox.y1 - bbox.y0 <= plan.bh) || (bbox.x1 - bbox.x0 <= plan.bh && bbox.y1 - bbox.y0 <= plan.bw);
+      if (!fits) warnings.push(`Base tile ${tiles.length + 1} (${(bbox.x1 - bbox.x0).toFixed(0)} × ${(bbox.y1 - bbox.y0).toFixed(0)} mm) is bigger than the printer bed.`);
+      const out = [];
+      for (const def of PARTS) {
+        const m = parts.get(def.key);
+        if (!m) continue;
+        const d = m.done();
+        if (!d.idx.length) continue;
+        out.push({ key: def.key, name: def.name, color: P.colors[def.key], mesh: d, tris: d.idx.length / 3, maxZ: maxZ(def.key) });
+      }
+      tiles.push({ n: tiles.length + 1, col: c + 1, row: plan.nr - r, footprint, bbox, parts: out });
+    }
+    const seams = seamsX.concat(seamsY);
+    // how much of the seams is hidden under the wood
+    let hidden = 1;
+    if (seams.length) {
+      const lines = seams.map((pts) => G.toC(pts));
+      const inOpen = G.clipOpen(lines, open);
+      const len = (ls) => ls.reduce((t, l) => { let a = 0; for (let i = 1; i < l.length; i++) a += Math.hypot(l[i].X - l[i - 1].X, l[i].Y - l[i - 1].Y); return t + a; }, 0);
+      const inside = G.clipOpen(lines, plate);
+      hidden = 1 - len(inOpen) / Math.max(1, len(inside));
+    }
+    return { tiles, seams, plan, hidden };
+  }
+
   // ---------- the plate ----------
   /**
    * o: { s, frame, inner, board2, geom, iconsEngrave, labelsEngrave, textPaths, depthGrid, pins,
@@ -305,69 +390,92 @@
       } else cells.push({ key, paths: regions[key], top: () => T, flat: true, solid: key === 'land' });
     }
 
-    // tiles
-    const bed = String(P.printer || DEFAULTS.printer).split('x').map(Number);
-    const plan = planTiles(s.W, s.H, bed);
-    const seamsX = [], seamsY = [];
-    for (let c = 1; c < plan.nc; c++) seamsX.push(findSeam(open, s.W, s.H, 'x', (c * s.W) / plan.nc, plan.hx));
-    for (let r = 1; r < plan.nr; r++) seamsY.push(findSeam(open, s.W, s.H, 'y', (r * s.H) / plan.nr, plan.hy));
-    const big = G.rect(-100, -100, s.W + 100, s.H + 100);
-    const leftOf = seamsX.map((pts) => [G.toC(pts.concat([[-100, s.H + 100], [-100, -100]]))]);
-    const below = seamsY.map((pts) => [G.toC(pts.concat([[s.W + 100, -100], [-100, -100]]))]);
-    const fix = (p) => G.union(p); // normalise orientation
-    const cols = [], rows = [];
-    for (let c = 0; c < plan.nc; c++) cols.push(G.difference(c < plan.nc - 1 ? fix(leftOf[c]) : big, c > 0 ? fix(leftOf[c - 1]) : []));
-    for (let r = 0; r < plan.nr; r++) rows.push(G.difference(r < plan.nr - 1 ? fix(below[r]) : big, r > 0 ? fix(below[r - 1]) : []));
-    const gap = plan.nc * plan.nr > 1 ? 0.1 : 0; // printing tolerance between neighbouring tiles
-    const tiles = [];
-    const M = root.LMPrint;
-    for (let r = plan.nr - 1; r >= 0; r--) for (let c = 0; c < plan.nc; c++) {
-      let area = G.intersect(cols[c], rows[r]);
-      if (gap) area = G.offset(area, -gap, 'miter');
-      const footprint = G.intersect(plate, area);
-      if (!footprint.length) continue;
-      const parts = new Map();
-      const meshFor = (key) => { if (!parts.has(key)) parts.set(key, new M.Mesh()); return parts.get(key); };
-      for (const cell of cells) {
-        const piece = G.intersect(cell.paths, area);
-        if (!piece.length) continue;
-        // flat areas stay whole (no seams); sloped water is split so its surface can follow the depth
-        const dens = cell.flat ? 0 : 1.0, sub = cell.flat ? Infinity : 8;
-        for (const chunk of M.subdivide(piece, sub)) {
-          if (cell.solid) { M.extrude(meshFor(cell.key), chunk, cell.top, () => 0, dens); continue; }
-          const under = cell.under || ((x, y) => cell.top(x, y) - skin);
-          M.extrude(meshFor('land'), chunk, under, () => 0, dens);
-          M.extrude(meshFor(cell.key), chunk, cell.top, under, dens);
-        }
-      }
-      const b = G.CL.Clipper.GetBounds(footprint), S = G.SCALE;
-      const bbox = { x0: b.left / S, y0: b.top / S, x1: b.right / S, y1: b.bottom / S };
-      const fits = (bbox.x1 - bbox.x0 <= plan.bw && bbox.y1 - bbox.y0 <= plan.bh) || (bbox.x1 - bbox.x0 <= plan.bh && bbox.y1 - bbox.y0 <= plan.bw);
-      if (!fits) warnings.push(`Base tile ${tiles.length + 1} (${(bbox.x1 - bbox.x0).toFixed(0)} × ${(bbox.y1 - bbox.y0).toFixed(0)} mm) is bigger than the printer bed.`);
-      const out = [];
-      for (const def of PARTS) {
-        const m = parts.get(def.key);
-        if (!m) continue;
-        const d = m.done();
-        if (!d.idx.length) continue;
-        out.push({ key: def.key, name: def.name, color: P.colors[def.key], mesh: d, tris: d.idx.length / 3, maxZ: def.key === 'buildings' ? T + tallest : T });
-      }
-      tiles.push({ n: tiles.length + 1, col: c + 1, row: plan.nr - r, footprint, bbox, parts: out });
-    }
-    const seams = seamsX.concat(seamsY);
-    // how much of the seams is hidden under the wood
-    let hidden = 1;
-    if (seams.length) {
-      const lines = seams.map((pts) => G.toC(pts));
-      const inOpen = G.clipOpen(lines, open);
-      const len = (ls) => ls.reduce((t, l) => { let a = 0; for (let i = 1; i < l.length; i++) a += Math.hypot(l[i].X - l[i - 1].X, l[i].Y - l[i - 1].Y); return t + a; }, 0);
-      const inside = G.clipOpen(lines, plate);
-      hidden = 1 - len(inOpen) / Math.max(1, len(inside));
-    }
+    const { tiles, seams, plan, hidden } = cutTiles({ s, P, plate, open, cells, skin, warnings, maxZ: (key) => (key === 'buildings' ? T + tallest : T) });
     return {
       tiles, regions, under, open, plate, seams, plan, depthInfo, warnings,
       colors: P.colors, settings: P,
       z: { top: T, seat, recess, skin, roof: T + tallest, waterLow: regions.water && P.water !== 'level' ? seat - Math.max(+P.waterMax || 0, +P.waterMin || 0) : null },
+      hidden,
+    };
+  }
+
+  // ---------- printed buildings through a wooden layer 1 ----------
+  /**
+   * o: { s, frame, inner, board2 (the lattice on top of layer 1), pins, buildings3d: [{ g, h (m) }] }
+   * Returns the same shape as build() (tiles, regions, under, open, plate, seams, plan, z, …) plus
+   *   kind: 'buildings', holes (windows to cut through layer 1), count (how many windows),
+   *   kept (share of the buildings' area that made it into a window).
+   * z: sheet (top of the printed sheet = underside of layer 1), surface (top of layer 1), roof.
+   */
+  function buildInsert(o) {
+    const s = o.s, P = Object.assign({}, DEFAULTS, s.printBase || {});
+    P.colors = Object.assign({}, DEFAULTS.colors, (s.printBase && s.printBase.colors) || {});
+    const warnings = [];
+    const t = +s.thickness || 3;
+    const sheet = Math.max(0.6, Math.min(3, +P.sheet || 1.2));
+    const surface = sheet + t;
+    const clear = Math.max(0, +P.clearance || 0);
+    const web = Math.max(0.6, +P.web || 1);
+    const minHole = Math.max(0.8, +P.minHole || 1.4);
+
+    // the sheet stops just short of the edge, so it doesn't show from above
+    let plate = G.offset(o.frame, -1, 'miter');
+    if (o.pins && o.pins.length) plate = G.difference(plate, G.offset(o.pins, 1));
+
+    const all = (o.buildings3d || []).flatMap((b) => b.g);
+    const fp = all.length ? G.union(all) : [];
+    // windows stay a web of wood away from the streets, the border and each other
+    const allowed = G.intersect(G.difference(G.offset(o.inner, -(clear + web), 'miter'), G.offset(o.board2 || [], clear + web, 'miter')), G.offset(plate, -1, 'miter'));
+    const r = web / 2 + clear; // buildings closer than this pair of webs share a window
+    const closeUp = (p) => G.offset(G.offset(p, r, 'round'), -r, 'round');
+    let isl = fp.length ? G.intersect(closeUp(fp), allowed) : [];
+    isl = G.opening(isl, minHole / 2);   // too narrow to cut cleanly
+    isl = G.intersect(closeUp(isl), allowed); // pieces the opening split apart shouldn't leave a sliver of wood
+    // a courtyard would be a loose piece of wood: fill it
+    isl = G.union(G.components(isl).map((c) => c.outer));
+    isl = G.dropSmall(G.clean(isl, 0.01), minHole * minHole);
+    const count = G.components(isl).length;
+    const areaOf = (p) => p.reduce((a, q) => a + G.area(q), 0);
+    const fpIn = fp.length ? areaOf(G.intersect(fp, o.inner)) : 0;
+    const kept = fpIn > 0 ? Math.min(1, areaOf(G.intersect(fp, isl)) / fpIn) : 0;
+    if (!all.length) warnings.push('There are no buildings to print: turn on Buildings under Features (and leave them engraved or outlined, not cut into a layer).');
+    else if (!count) warnings.push('None of the buildings is big enough to get its own window at this scale. Zoom in to a smaller area, or lower the narrowest window.');
+    else if (kept < 0.5) warnings.push(`Only ${Math.round(kept * 100)}% of the buildings' area fits in windows here: the rest are too small, or too close to the streets. Zoom in, narrow the streets, or lower the narrowest window.`);
+
+    // buildings stand to their real height above the wood: taller groups claim their footprint first
+    const step = 0.2, bScale = Math.max(0.05, +P.bScale || 1), bMin = Math.max(0.2, +P.bMin || 0.6);
+    const groups = new Map();
+    for (const b of o.buildings3d || []) {
+      const hmm = s.mmPerM > 0 ? Math.max(bMin, Math.round((b.h * s.mmPerM * bScale) / step) * step) : bMin;
+      if (!groups.has(hmm)) groups.set(hmm, []);
+      groups.get(hmm).push(...b.g);
+    }
+    const towers = [];
+    let left = isl, tallest = 0;
+    for (const hmm of [...groups.keys()].sort((a, b) => b - a)) {
+      if (!left.length) break;
+      let piece = G.intersect(G.union(groups.get(hmm)), left);
+      piece = G.dropSmall(G.clean(piece, 0.01), 0.3);
+      if (!piece.length) continue;
+      towers.push({ paths: piece, h: hmm });
+      left = G.difference(left, piece);
+      tallest = Math.max(tallest, hmm);
+    }
+    // between merged buildings (and slivers the data lost): flush with the wood
+    if (left.length) towers.push({ paths: left, h: 0 });
+    const woodTop = surface + (Math.max(2, s.layers | 0) - 1) * t;
+    if (surface + tallest > woodTop + 40) warnings.push(`The tallest building stands ${(surface + tallest - woodTop).toFixed(0)} mm above the top of the wood. Lower the building height scale if that's too tall.`);
+
+    const under = G.difference(plate, isl);
+    const cells = [{ key: 'buildings', paths: under, top: () => sheet, flat: true, solid: true }]
+      .concat(towers.map((tw) => ({ key: 'buildings', paths: tw.paths, top: () => surface + tw.h, flat: true, solid: true })));
+    const avoid = isl.length ? G.offset(isl, 1, 'round') : [];
+    const { tiles, seams, plan, hidden } = cutTiles({ s, P, plate, open: avoid, cells, skin: 0, warnings, maxZ: () => surface + tallest });
+    for (const tile of tiles) for (const part of tile.parts) part.name = 'Buildings';
+    return {
+      kind: 'buildings', tiles, regions: { buildings: isl }, under, open: avoid, plate, seams, plan, depthInfo: null, warnings,
+      colors: P.colors, settings: P, holes: isl.length ? G.offset(isl, clear, 'round') : [], count, kept,
+      z: { sheet, surface, roof: surface + tallest, top: surface + tallest },
       hidden,
     };
   }
@@ -383,7 +491,7 @@
     });
   }
 
-  const tileName = (base, t) => (base.tiles.length > 1 ? `base-tile-${t.n}-of-${base.tiles.length}` : 'base');
+  const tileName = (base, t) => { const nm = base.kind === 'buildings' ? 'buildings' : 'base'; return base.tiles.length > 1 ? `${nm}-tile-${t.n}-of-${base.tiles.length}` : nm; };
 
   /**
    * AMS slot per colour part, the same in every tile: parts that share a colour share
@@ -406,12 +514,12 @@
     const files = [];
     const slot = slots(base);
     for (const t of base.tiles) {
-      onStatus && onStatus(`Writing printed base${base.tiles.length > 1 ? ` tile ${t.n} of ${base.tiles.length}` : ''}…`);
+      onStatus && onStatus(`Writing printed ${base.kind === 'buildings' ? 'buildings' : 'base'}${base.tiles.length > 1 ? ` tile ${t.n} of ${base.tiles.length}` : ''}…`);
       const parts = atOrigin(t).map((p) => Object.assign(p, { slot: slot[p.key] }));
       const nm = tileName(base, t);
       folder.file(`print/${nm}.3mf`, await root.LMPrint.threeMF(parts, `${meta.place} - ${nm.replace(/-/g, ' ')}`));
       folder.file(`print/stl/${nm}-single-colour.stl`, root.LMPrint.stl(parts, nm));
-      parts.forEach((p) => folder.file(`print/stl/${nm}-${p.key}.stl`, root.LMPrint.stl([p], `${nm} ${p.name}`)));
+      if (parts.length > 1) parts.forEach((p) => folder.file(`print/stl/${nm}-${p.key}.stl`, root.LMPrint.stl([p], `${nm} ${p.name}`)));
       files.push({ tile: t, mf: `print/${nm}.3mf` });
     }
     return files;
@@ -426,7 +534,7 @@
     const sw = Math.max(W, H) / 500;
     const out = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${f(W + 4)} ${f(H + 4)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet">`];
     const shade = (hex, k) => { const n = parseInt(hex.slice(1), 16); return `rgb(${[(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * k)).join(',')})`; };
-    out.push(`<path d="${d(base.under)}" fill="${shade(base.colors.land, 0.86)}" fill-rule="evenodd"/>`);
+    out.push(`<path d="${d(base.under)}" fill="${base.kind === 'buildings' ? '#8f8a80' : shade(base.colors.land, 0.86)}" fill-rule="evenodd"/>`);
     for (const def of PARTS) {
       const r = base.regions[def.key];
       if (r && r.length) out.push(`<path d="${d(r)}" fill="${base.colors[def.key]}" fill-rule="evenodd"/>`);
@@ -446,5 +554,5 @@
     return out.join('');
   }
 
-  root.LMPrintBase = { DEFAULTS, PARTS, build, addToZip, previewSVG, tileName, planTiles, findSeam, slots };
+  root.LMPrintBase = { DEFAULTS, PARTS, build, buildInsert, addToZip, previewSVG, tileName, planTiles, findSeam, slots };
 })(typeof window !== 'undefined' ? window : globalThis);
