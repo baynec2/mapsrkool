@@ -1,7 +1,7 @@
 /*
  * api/coupons.js — coupon codes, for the admin page. Needs the admin password.
- *   GET                                           → { coupons: [{ id, code, percent, types, note, status, batch, created }] }
- *   POST { action: 'make', count, percent, types, note }  → { made: [codes], error? }: new single-use codes
+ *   GET                                           → { coupons: [{ id, code, percent, types, noShip, note, status, batch, created }] }
+ *   POST { action: 'make', count, percent, types, noShip, note }  → { made: [codes], error? }: new single-use codes
  *   POST { action: 'off', id }                    → { ok }: stop an unused code from working
  */
 'use strict';

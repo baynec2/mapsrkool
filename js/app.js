@@ -2031,10 +2031,10 @@
   const fmt = (v) => LMPrice.fmt(v);
   function quoteTable(q) {
     return `<table class="q-table">${q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td>${fmt(l.amount)}</td></tr>`).join('')}
-${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.percent}% off)</td><td>−${fmt(q.discount)}</td></tr>` : ''}<tr><td>Packing and shipping (US)</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
+${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.percent}% off)</td><td>−${fmt(q.discount)}</td></tr>` : ''}<tr><td>${q.noShip ? 'No shipping: handed to you in person' : 'Packing and shipping (US)'}</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
   }
   /** "$120 − $24 + $29 US shipping" */
-  const priceParts = (q) => `${fmt(q.made)}${q.coupon ? ` − ${fmt(q.discount)}` : ''} + ${fmt(q.shipping)} US shipping`;
+  const priceParts = (q) => `${fmt(q.made)}${q.coupon ? ` − ${fmt(q.discount)}` : ''}${q.noShip ? ', no shipping' : ` + ${fmt(q.shipping)} US shipping`}`;
   // the price bar stays pinned to the bottom of the options panel, so every change shows its price
   var shownTotal = null, flashTimer = null, quoteInView = false;
   function renderPriceBar(q) {
@@ -2094,7 +2094,7 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; $('orderBtn').disabled = !maker; return; }
     const closed = q.accepting === false;
     const open = el.querySelector('details') && el.querySelector('details').open;
-    el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
+    el.innerHTML = `<div class="q-head"><span>We make it and ${q.noShip ? 'hand it' : 'ship it'} to you</span><b>${fmt(q.total)}</b></div>
 <p class="q-sub">${priceParts(q)} · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>${coupon ? `<p class="q-sub q-coupon${q.coupon ? '' : ' err'}">${esc(couponText(q))}</p>` : ''}
 <details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
     $('orderBtn').textContent = closed && !maker ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
@@ -2142,10 +2142,10 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     $('orderCoupon').hidden = !pay || !(q && q.ok);
     renderCoupon();
     $('orderIntro').textContent = gift ? 'A free order: nothing is charged and nobody is emailed. The full print files are saved, and the order shows in /admin until you mark it given.'
-      : closed ? q.reason : pay
-      ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
+      : closed ? q.reason : pay && q.free ? 'Your coupon covers everything, so there’s nothing to pay. We make the map you’ve designed and it’s handed to you in person.' : pay
+      ? `We make the map you’ve designed and ${q.noShip ? 'hand it' : 'ship it'} to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
       : 'We’ll make the map you’ve designed and email you how to pay. Your design is sent with your order.';
-    $('orderSend').textContent = gift ? 'Save free order' : pay && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
+    $('orderSend').textContent = gift ? 'Save free order' : pay && q && q.free ? 'Place free order' : pay && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
     $('orderSend').disabled = !gift && !!(q && (!q.ok || closed));
   }
   $('orderGiftOn').addEventListener('change', () => { orderMode(); if (giftOn()) $('orderForm').elements.makerpw.focus(); });
@@ -2237,6 +2237,11 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
         setTimeout(() => { $('orderDlg').close(); f.reset(); orderMode(); }, 3500);
         return;
       }
+      if (out.free) {
+        $('orderDlg').close(); f.reset(); coupon = ''; scheduleQuote();
+        showThanks({ ref: out.ref, noShip: true, free: true });
+        return;
+      }
       // a paid order goes ahead even if the upload failed: the settings and preview reached the shop
       if (out.url) { say('Taking you to payment…'); window.location.href = out.url; return; }
       say(`Thanks, ${v('name').split(' ')[0]}! Your order ${out.ref || ''} is on its way. We'll email you at ${v('email')} with how to pay.`);
@@ -2249,15 +2254,23 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     }
   });
 
+  function showThanks({ ref, days, noShip, free }) {
+    $('thanksRef').textContent = ref;
+    if (days) $('thanksDays').textContent = `${days} day${days === 1 ? '' : 's'}`;
+    if (free) {
+      $('thanksLook').innerHTML = '<b>We look over your design</b> and email you if we have a question.';
+      $('thanksPay').innerHTML = '<b>There’s nothing to pay.</b> Your coupon covers it.';
+    }
+    if (noShip) $('thanksShip').innerHTML = '<b>We make your map</b> and it’s handed to you in person.';
+    $('thanksDlg').showModal();
+  }
   // back from Stripe Checkout
   {
     const qs = new URLSearchParams(location.search);
     const paid = qs.get('paid'), cancelled = qs.get('order') === 'cancelled';
     if (paid) {
       const days = Math.max(1, Math.min(6, parseInt(qs.get('days'), 10) || 2));
-      $('thanksRef').textContent = paid.replace(/[^\w-]/g, '');
-      $('thanksDays').textContent = `${days} day${days === 1 ? '' : 's'}`;
-      $('thanksDlg').showModal();
+      showThanks({ ref: paid.replace(/[^\w-]/g, ''), days, noShip: qs.get('noship') === '1' });
       history.replaceState(null, '', location.pathname);
     } else if (cancelled) {
       showNotice('Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.');

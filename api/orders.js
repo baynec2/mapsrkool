@@ -39,6 +39,7 @@ function orderOf(cs) {
     created: cs.created,
     amount: cs.amount_total,
     coupon: (cs.metadata && cs.metadata.coupon) || '',
+    noShip: !!(cs.metadata && cs.metadata.noShip),
     discount: (cs.total_details && cs.total_details.amount_discount) || 0,
     status: pi ? statusOf(pi) : 'unpaid',
     holdUntil: pi && pi.status === 'requires_capture' ? pi.created + 7 * DAY : null,
@@ -63,7 +64,7 @@ async function listOrders() {
 const giftOf = (g, f) => ({
   id: g.ref, ref: g.ref, kind: 'gift', place: g.place || '', created: g.created, amount: 0, cost: g.cost, price: g.price,
   status: g.status === 'given' ? 'given' : 'making', name: g.name || '', email: g.email || '', shipTo: g.address || '', notes: g.notes || '',
-  shipped: g.given || null, tracking: '', files: f ? f.files : [], zipBytes: f ? f.zipBytes : 0,
+  coupon: g.coupon || '', noShip: !!g.noShip, shipped: g.given || null, tracking: '', files: f ? f.files : [], zipBytes: f ? f.zipBytes : 0,
 });
 
 /** Paid orders from Stripe and free ones from storage, newest first, each with the files it has. */
@@ -134,7 +135,7 @@ module.exports = async function handler(req, res) {
       if (pi.status !== 'requires_capture') return res.status(409).json({ error: `Order ${ref} can’t be accepted: it’s ${statusOf(pi)}.` });
       pi = await stripe().paymentIntents.capture(id, {}, { idempotencyKey: `accept-${id}` });
       emailed = await tellCustomer(pi, `Your map order is confirmed (${ref})`,
-        `<p>Good news: we've accepted your order <b>${esc(ref)}</b> and we're starting on your ${esc(place)} map. Your card has now been charged ${esc(money(pi.amount_received))}.</p><p>We'll email you again when it ships.</p>`).catch(() => false);
+        `<p>Good news: we've accepted your order <b>${esc(ref)}</b> and we're starting on your ${esc(place)} map. Your card has now been charged ${esc(money(pi.amount_received))}.</p><p>We'll email you again when it ${pi.metadata.noShip ? 'is ready' : 'ships'}.</p>`).catch(() => false);
     } else if (b.action === 'decline') {
       if (pi.status !== 'requires_capture') return res.status(409).json({ error: `Order ${ref} can’t be declined: it’s ${statusOf(pi)}.` });
       await stripe().paymentIntents.update(id, { metadata: { declined: new Date().toISOString() } });
@@ -146,7 +147,9 @@ module.exports = async function handler(req, res) {
       if (pi.status !== 'succeeded') return res.status(409).json({ error: `Accept order ${ref} before marking it shipped.` });
       const tracking = String((b && b.tracking) || '').trim().slice(0, 200);
       pi = await stripe().paymentIntents.update(id, { metadata: { shipped: new Date().toISOString(), tracking } });
-      emailed = await tellCustomer(pi, `Your map is on its way (${ref})`,
+      if (pi.metadata.noShip) emailed = await tellCustomer(pi, `Your map is ready (${ref})`,
+        `<p>Your ${esc(place)} map (order <b>${esc(ref)}</b>) is finished, and it's being handed over in person.</p><p>We hope you love it.</p>`).catch(() => false);
+      else emailed = await tellCustomer(pi, `Your map is on its way (${ref})`,
         `<p>Your ${esc(place)} map (order <b>${esc(ref)}</b>) has shipped.${tracking ? ` Tracking: <b>${esc(tracking)}</b>.` : ''}</p><p>We hope you love it.</p>`).catch(() => false);
     } else {
       return res.status(400).json({ error: 'Unknown action.' });

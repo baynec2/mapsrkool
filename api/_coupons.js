@@ -2,8 +2,9 @@
  * api/_coupons.js — coupon codes (shared; not served). They live in Stripe, so Stripe enforces "one use each":
  *   a batch made in /admin  = one Stripe coupon (the percent off)
  *   each code in it         = one Stripe promotion code, with max_redemptions 1
- * Which map types a code works on, and the owner's note, are in the promotion code's metadata; we check
- * the types ourselves. Test sites use the Stripe sandbox, so their codes don't work on the live site.
+ * Which map types a code works on, whether it skips shipping, and the owner's note are in the promotion code's metadata; we check
+ * the types ourselves. An order that comes to $0 never reaches Stripe Checkout, so claimFree() marks its
+ * code used instead (metadata.used = the order number). Test sites use the Stripe sandbox, so their codes don't work on the live site.
  */
 'use strict';
 const crypto = require('crypto');
@@ -27,8 +28,8 @@ function view(pc) {
   return {
     id: pc.id, code: pc.code, created: pc.created, batch: c && typeof c === 'object' ? c.id : c,
     percent: c && typeof c === 'object' ? c.percent_off : null,
-    types: typesOf(pc), note: (pc.metadata && pc.metadata.note) || '',
-    status: pc.times_redeemed > 0 ? 'used' : pc.active ? 'unused' : 'off',
+    types: typesOf(pc), noShip: !!(pc.metadata && pc.metadata.noShip), note: (pc.metadata && pc.metadata.note) || '',
+    status: pc.times_redeemed > 0 || (pc.metadata && pc.metadata.used) ? 'used' : pc.active ? 'unused' : 'off',
   };
 }
 
@@ -65,7 +66,7 @@ async function makeCoupons(input) {
   const all = Object.keys(LMPrice.MAP_TYPES);
   const types = all.filter((t) => Array.isArray(b.types) && b.types.includes(t));
   if (!types.length) throw bad('Pick at least one type of map.');
-  const metadata = { app: APP, types: types.length === all.length ? '' : types.join(','), note: String(b.note || '').trim().slice(0, 200) };
+  const metadata = { app: APP, types: types.length === all.length ? '' : types.join(','), noShip: b.noShip === true ? '1' : '', note: String(b.note || '').trim().slice(0, 200) };
   const coupon = await stripe().coupons.create({ percent_off: percent, duration: 'once', name: `${percent}% off your map`, metadata: { app: APP } });
   const made = [];
   try {
@@ -86,6 +87,16 @@ async function makeCoupons(input) {
   return { made };
 }
 
+/** Use up a code for an order with nothing to pay. The idempotency key lets only one order have it. */
+async function claimFree(id, ref) {
+  try {
+    await stripe().promotionCodes.update(id, { active: false, metadata: { used: ref } }, { idempotencyKey: `claim-${id}` });
+  } catch (e) {
+    if (e.type === 'StripeIdempotencyError') throw bad('That coupon code has already been used.');
+    throw e;
+  }
+}
+
 async function turnOff(id) {
   if (!/^promo_[A-Za-z0-9_]+$/.test(String(id || ''))) throw bad('Which code?');
   const pc = await stripe().promotionCodes.retrieve(id);
@@ -93,4 +104,4 @@ async function turnOff(id) {
   await stripe().promotionCodes.update(id, { active: false });
 }
 
-module.exports = { cleanCode, findCoupon, listCoupons, makeCoupons, turnOff };
+module.exports = { cleanCode, findCoupon, listCoupons, makeCoupons, claimFree, turnOff };

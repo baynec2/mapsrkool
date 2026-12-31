@@ -136,12 +136,13 @@
   /* printed coupon cards: sized in em, so a single card can print bigger. Dark ink on white, no backgrounds needed. */
   #cards { display: none; }
   .card { width: 36em; height: 23em; padding: 2em; display: grid; grid-template-columns: minmax(0, 1fr) 13em; gap: 1.6em; align-items: center; border: 1px dashed #999; color: #1d1a16; break-inside: avoid; }
-  .card .b { font-family: var(--display); font-size: 1.5em; }
+  .card .b { display: flex; align-items: center; gap: .4em; font-family: var(--display); font-size: 2em; line-height: 1; }
+  .card svg.logo { flex: none; width: 1.6em; height: 1.36em; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .card .off { font-family: var(--display); font-size: 3.5em; line-height: 1; margin: .3em 0 .15em; }
   .card p { margin: 0; font-size: 1.3em; line-height: 1.35; }
   .card .small { margin-top: .9em; font-size: 1em; color: #555; }
   .card .qr { text-align: center; }
-  .card svg { display: block; width: 13em; height: 13em; }
+  .card .qr svg { display: block; width: 13em; height: 13em; }
   .card code { display: block; margin-top: .5em; font: 700 1.35em/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; }
   .card .qr small { font-size: .95em; color: #555; }
   @page { margin: .5in; }
@@ -192,11 +193,12 @@
   <p class="msg" id="ordersMsg" aria-live="polite"></p>
 
   <h1 class="sec">Coupon codes</h1>
-  <p class="lede">Make a batch of codes and give them to whoever you like. Each code works once, takes the percentage off the map (not the shipping), and can be limited to certain types of map. Customers enter it when they order, or scan the QR code on a printed card.</p>
+  <p class="lede">Make a batch of codes and give them to whoever you like. Each code works once, takes the percentage off the map, and can be limited to certain types of map. Shipping is still charged unless you tick <i>No shipping</i>, for people you’ll hand the map to. Customers enter the code when they order, or scan the QR code on a printed card.</p>
   <form class="shop" id="couponForm" novalidate>
     <label>Number of codes <input type="number" id="cCount" min="1" max="100" step="1" value="10"></label>
     <label>Percent off <span><input type="number" id="cPercent" min="1" max="100" step="1" value="20"> %</span></label>
     <fieldset><legend>Works on</legend><div id="cTypes"></div></fieldset>
+    <fieldset><legend>Delivery</legend><div><label><input type="checkbox" id="cNoShip"> No shipping: handed over in person</label></div></fieldset>
     <label>Note to yourself (optional) <input type="text" id="cNote" maxlength="200" placeholder="e.g. Craft fair, January"></label>
     <button type="submit" id="cMake" class="primary">Make codes</button>
   </form>
@@ -374,19 +376,20 @@
       const due = o.status === 'waiting' ? `<span class="due${left <= 1 ? ' late' : ''}">${left <= 0 ? 'Hold expires today' : `Hold expires in ${left} day${left === 1 ? '' : 's'}`}</span>` : '';
       const gift = o.kind === 'gift';
       const btns = o.status === 'waiting' ? `${due}<button type="button" data-act="decline" data-id="${o.id}">Decline</button><button type="button" class="primary" data-act="accept" data-id="${o.id}">Accept · $${(o.amount / 100).toFixed(2)}</button>`
-        : o.status === 'accepted' ? `<button type="button" class="primary" data-act="shipped" data-id="${o.id}">Mark shipped</button>`
+        : o.status === 'accepted' ? `<button type="button" class="primary" data-act="shipped" data-id="${o.id}">${o.noShip ? 'Mark handed over' : 'Mark shipped'}</button>`
         : o.status === 'making' ? `<button type="button" data-act="delete" data-id="${o.id}">Delete</button><button type="button" class="primary" data-act="given" data-id="${o.id}">Mark given</button>`
         : o.status === 'given' ? `<button type="button" data-act="delete" data-id="${o.id}">Delete</button><button type="button" data-act="making" data-id="${o.id}">Back to to-do</button>` : '';
       const has = (n) => (o.files || []).includes(n);
       const files = has('design.zip') ? `<button type="button" class="zip" data-dl="${o.ref}" data-name="design.zip">Download print files · ${mb(o.zipBytes)}</button>`
         : `<span>${gift || has('order.json') ? 'The print files didn’t upload; rebuild them from the settings.' : 'Print files: in the order email with this order number.'}</span>`;
       const extras = (has('settings.json') ? `<button type="button" data-dl="${o.ref}" data-name="settings.json">Settings</button>` : '') + (has('preview.png') ? `<button type="button" data-dl="${o.ref}" data-name="preview.png">Preview</button>` : '');
-      const amt = gift ? `<span class="pill gift">Free${o.price ? ` · worth $${o.price}` : ''}${o.cost ? ` · costs ~$${Math.round(o.cost)}` : ''}</span>` : `<span class="amt">$${(o.amount / 100).toFixed(2)}</span>${o.coupon ? `<span class="pill gift">Coupon ${esc(o.coupon)} · −$${(o.discount / 100).toFixed(2)}</span>` : ''}`;
+      const amt = gift ? `<span class="pill gift">Free${o.price ? ` · worth $${o.price}` : ''}${o.cost ? ` · costs ~$${Math.round(o.cost)}` : ''}</span>${o.coupon ? `<span class="pill gift">Coupon ${esc(o.coupon)}</span>` : ''}` : `<span class="amt">$${(o.amount / 100).toFixed(2)}</span>${o.coupon ? `<span class="pill gift">Coupon ${esc(o.coupon)} · −$${(o.discount / 100).toFixed(2)}</span>` : ''}`;
       const who = gift ? `<span>for ${esc(o.name)}${o.email ? ` &lt;${esc(o.email)}&gt;` : ''}</span><span>made ${when(o.created)}</span>${o.shipped ? `<span>given ${new Date(o.shipped).toLocaleDateString()}</span>` : ''}`
-        : `<span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>shipped ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}`;
+        : `<span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>${o.noShip ? 'handed over' : 'shipped'} ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}`;
       return `<article class="order ${o.status}${gift ? ' gift' : ''}">
         <div><div class="top"><span class="place">${esc(o.place || 'Map')}</span><span class="ref">${esc(o.ref)}</span>${amt}<span class="pill ${o.status}">${STATUS[o.status] || o.status}</span></div>
         <div class="meta">${who}</div>
+        ${o.noShip ? '<div class="meta">No shipping: hand it over in person</div>' : ''}
         ${o.shipTo ? `<div class="meta">${gift ? 'Address' : 'Ship to'} ${esc(o.shipTo)}</div>` : ''}
         ${o.notes ? `<div class="note">${esc(o.notes)}</div>` : ''}
         <div class="files">${files}${extras}</div></div>
@@ -437,7 +440,9 @@
       if (note === null) return;
       body.message = note;
     }
-    if (act === 'shipped') {
+    if (act === 'shipped' && o.noShip) {
+      if (!confirm(`Mark order ${o.ref} as handed over? ${o.name || 'The customer'} is emailed that it’s ready.`)) return;
+    } else if (act === 'shipped') {
       const t = prompt(`Mark order ${o.ref} as shipped? ${o.name || 'The customer'} is emailed.\n\nTracking number (optional):`, '');
       if (t === null) return;
       body.tracking = t;
@@ -467,10 +472,10 @@
     qr.make();
     const names = c.types.map((t) => LMPrice.MAP_TYPES[t].replace(/^[A-Z]/, (x) => x.toLowerCase()));
     return `<section class="card"><div>
-      <div class="b">mapsrkool</div>
+      <div class="b"><svg class="logo" viewBox="0 0 26 22"><path d="M1 15.5 13 21l12-5.5-12-5.5z" fill="#2a4560"/><path d="M1 11 13 16.5 25 11 13 5.5z" fill="#a0714a"/><path d="M1 6.5 13 12 25 6.5 13 1z" fill="#e2c48f"/></svg>mapsrkool</div>
       <div class="off">${c.percent === 100 ? 'A free map' : `${esc(c.percent)}% off`}</div>
       <p>${c.percent === 100 ? 'of anywhere you like' : 'a map of anywhere you like'}, designed by you and made for you.</p>
-      <p class="small">${names.length ? `For ${esc(names.join(' or '))} maps. ` : ''}${c.percent === 100 ? 'You just pay the shipping.' : 'Shipping is extra.'} US only. Works once.</p>
+      <p class="small">${names.length ? `For ${esc(names.join(' or '))} maps. ` : ''}${c.noShip ? `${c.percent === 100 ? 'Nothing to pay' : 'No shipping to pay'}: it’s handed to you in person.` : `${c.percent === 100 ? 'You just pay the shipping.' : 'Shipping is extra.'} US only.`} Works once.</p>
     </div><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}<code>${esc(c.code)}</code><small>Scan, or enter it at ${esc(location.host)}</small></div></section>`;
   }
   function printCards(list) {
@@ -493,8 +498,9 @@
       const b = list[0], n = (s) => list.filter((c) => c.status === s).length;
       const left = n('unused'), isFresh = !!fresh && list.some((c) => fresh.includes(c.code));
       const types = b.types.length ? b.types.map((t) => LMPrice.MAP_TYPES[t]).join(', ') + ' only' : 'Any type of map';
+      const ship = b.noShip ? ' · no shipping' : '';
       return `<article class="batch${isFresh ? ' fresh' : ''}">
-        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}</span>${left ? `<span class="do"><button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button><button type="button" data-cards="${esc(id)}">Print card${left === 1 ? '' : 's'}</button></span>` : ''}</div>
+        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}${ship}</span>${left ? `<span class="do"><button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button><button type="button" data-cards="${esc(id)}">Print card${left === 1 ? '' : 's'}</button></span>` : ''}</div>
         <div class="meta">${b.note ? `${esc(b.note)} · ` : ''}made ${when(b.created)} · ${n('used')} of ${list.length} used${n('off') ? ` · ${n('off')} turned off` : ''}</div>
         <details data-batch="${esc(id)}"${isFresh || wasOpen.has(id) ? ' open' : ''}><summary>Codes</summary><ul class="codes">${list.map((c) => codeRow(c, usedBy.get(c.code))).join('')}</ul></details>
       </article>`;
@@ -505,7 +511,7 @@
     const types = [...$('cTypes').querySelectorAll('input:checked')].map((x) => x.value);
     $('cMake').disabled = true; couponSay('Making codes…');
     try {
-      const r = await api('POST', { action: 'make', count: +$('cCount').value, percent: +$('cPercent').value, types, note: $('cNote').value }, '/api/coupons');
+      const r = await api('POST', { action: 'make', count: +$('cCount').value, percent: +$('cPercent').value, types, noShip: $('cNoShip').checked, note: $('cNote').value }, '/api/coupons');
       fresh = r.made;
       $('cNote').value = '';
       const listed = await loadCoupons();

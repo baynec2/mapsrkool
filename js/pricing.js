@@ -189,11 +189,15 @@
   const MAP_TYPES = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic', print: '3D printed' };
   const mapType = (s) => (!s ? null : s.kind === 'print' ? 'print' : MAP_TYPES[s.style] && s.style !== 'print' ? s.style : 'lattice');
 
-  /** Take a coupon's percentage off the map (not the shipping, which is charged at cost). */
+  /**
+   * Take a coupon's percentage off the map. Shipping is still charged at cost, unless the coupon is for
+   * a map handed over in person (noShip). free: nothing left to pay, so there's no card payment at all.
+   */
   function applyCoupon(q, coupon) {
     if (!q.ok || !coupon) return q;
     const discount = money(q.made * coupon.percent / 100);
-    return Object.assign({}, q, { discount, coupon: { code: coupon.code, percent: coupon.percent }, total: money(q.made - discount + q.shipping) });
+    const noShip = !!coupon.noShip, shipping = noShip ? 0 : q.shipping, total = money(q.made - discount + shipping);
+    return Object.assign({}, q, { discount, coupon: { code: coupon.code, percent: coupon.percent }, noShip, shipping, total, free: total === 0 });
   }
 
   const fmt = (v) => '$' + (Math.round(v) === v ? v.toFixed(0) : v.toFixed(2));
