@@ -2006,6 +2006,7 @@
   // The price comes from the server (/api/quote, current rates); offline it falls back to the
   // default rates in pricing.js and is marked as an estimate. The server prices orders again.
   var quoteTimer = null, quoteSeq = 0, lastQuote = null;
+  let couponLink = false; // came from a coupon card's QR code (?coupon=…), and hasn't been told how it went yet
   let coupon = ''; // the coupon code being used; the server checks it with every quote
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
   function quoteSettings() {
@@ -2073,8 +2074,20 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (maker) localStorage.setItem(MAKER_KEY, '1'); // remembered on this browser after one visit with ?maker
   } catch (e) { /* storage blocked */ }
   document.body.classList.toggle('owner', maker);
+  function showNotice(text) {
+    const n = $('notice');
+    n.textContent = text;
+    n.insertAdjacentHTML('beforeend', ' <button type="button" class="link">Dismiss</button>');
+    n.querySelector('button').onclick = () => { n.hidden = true; };
+    n.hidden = false;
+  }
   function renderQuote() {
     const q = lastQuote, el = $('quote');
+    if (couponLink && q) {
+      couponLink = false;
+      showNotice(q.coupon ? `Your coupon is ready: ${q.coupon.percent}% off. Design your map, then choose “Order this map” and the discount is taken off.`
+        : couponText(q) + (q.couponWrongMap ? ' Choose that type and your discount is taken off.' : ''));
+    }
     renderPriceBar(q);
     if (!q) { el.hidden = true; return; }
     el.hidden = false;
@@ -2238,7 +2251,7 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
 
   // back from Stripe Checkout
   {
-    const qs = new URLSearchParams(location.search), n = $('notice');
+    const qs = new URLSearchParams(location.search);
     const paid = qs.get('paid'), cancelled = qs.get('order') === 'cancelled';
     if (paid) {
       const days = Math.max(1, Math.min(6, parseInt(qs.get('days'), 10) || 2));
@@ -2247,10 +2260,7 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
       $('thanksDlg').showModal();
       history.replaceState(null, '', location.pathname);
     } else if (cancelled) {
-      n.innerHTML = 'Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.';
-      n.insertAdjacentHTML('beforeend', ' <button type="button" class="link">Dismiss</button>');
-      n.querySelector('button').onclick = () => { n.hidden = true; };
-      n.hidden = false;
+      showNotice('Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.');
       history.replaceState(null, '', location.pathname);
     }
   }
@@ -2339,6 +2349,17 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (want) {
       setWho(want, true);
       const u = new URL(location.href); u.searchParams.delete('mode');
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  }
+  // a coupon card's QR code opens /app?mode=order&coupon=CODE
+  {
+    const u = new URL(location.href), code = u.searchParams.get('coupon');
+    if (code) {
+      $('couponIn').value = code.slice(0, 40);
+      couponLink = true;
+      useCoupon(typedCoupon());
+      u.searchParams.delete('coupon');
       history.replaceState(null, '', u.pathname + u.search + u.hash);
     }
   }

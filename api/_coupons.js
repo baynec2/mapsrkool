@@ -43,7 +43,7 @@ async function findCoupon(input, settings) {
   if (c.status === 'used') throw bad('That coupon code has already been used.');
   if (c.status === 'off') throw bad('That coupon code is no longer valid.');
   if (c.types.length && !c.types.includes(LMPrice.mapType(settings))) {
-    throw bad(`That coupon code only works on ${c.types.map((t) => LMPrice.MAP_TYPES[t].replace(/^[A-Z]/, (x) => x.toLowerCase())).join(' or ')} maps.`);
+    throw Object.assign(bad(`That coupon code only works on ${c.types.map((t) => LMPrice.MAP_TYPES[t].replace(/^[A-Z]/, (x) => x.toLowerCase())).join(' or ')} maps.`), { wrongMap: true });
   }
   return c;
 }

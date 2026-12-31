@@ -2,7 +2,8 @@
  * api/quote.js — the live price for a design.
  *   POST { settings (the map maker's build settings), coupon (optional code) } → { ok, lines, made, shipping, total, days, payments, storage,
  *        accepting (are we taking orders), reason (why not), confirmDays,
- *        and with a code: discount and coupon: { code, percent }, or couponError (why it doesn't work here) }
+ *        and with a code: discount and coupon: { code, percent }, or couponError (why it doesn't work here;
+ *        couponWrongMap: true if it would on another type of map) }
  */
 'use strict';
 const { LMPrice, loadRates, paymentsReady, orderStatus, blobReady } = require('./_lib');
@@ -19,6 +20,7 @@ module.exports = async function handler(req, res) {
     else {
       try { q = LMPrice.applyCoupon(q, await findCoupon(b.coupon, b.settings)); } catch (e) {
         if (!e.coupon) console.error('coupon check', e && e.message);
+        q.couponWrongMap = !!e.wrongMap;
         couponError = e.coupon ? e.message : 'We couldn’t check that coupon code right now. Please try again.';
       }
     }

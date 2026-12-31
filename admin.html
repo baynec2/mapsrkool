@@ -121,15 +121,36 @@
   .batch.fresh { border-color: var(--kerf); }
   .batch .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
   .batch .pct { font-family: var(--display); font-size: 18px; }
-  .batch .top button { margin-left: auto; padding: 5px 14px; font-size: 13px; }
+  .batch .top .do { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+  .batch .top button { padding: 5px 14px; font-size: 13px; }
   .batch .meta { font-size: 13px; color: var(--ink-2); }
   .batch summary { cursor: pointer; color: var(--kerf); font-size: 13px; margin-top: 6px; }
   .codes { list-style: none; margin: 8px 0 0; padding: 0; }
   .codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 34px; padding: 4px 0; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
   .codes code { font: 600 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); letter-spacing: .04em; user-select: all; }
   .codes li.used code, .codes li.off code { color: var(--muted); text-decoration: line-through; }
-  .codes button { margin-left: auto; padding: 3px 12px; font-size: 12.5px; }
+  .codes .do { margin-left: auto; display: flex; gap: 8px; }
+  .codes button { padding: 3px 12px; font-size: 12.5px; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside { position: static; } .rate { grid-template-columns: 1fr; } .rate .val { grid-row: auto; grid-column: 1; align-items: flex-start; } }
+
+  /* printed coupon cards: sized in em, so a single card can print bigger. Dark ink on white, no backgrounds needed. */
+  #cards { display: none; }
+  .card { width: 36em; height: 23em; padding: 2em; display: grid; grid-template-columns: minmax(0, 1fr) 13em; gap: 1.6em; align-items: center; border: 1px dashed #999; color: #1d1a16; break-inside: avoid; }
+  .card .b { font-family: var(--display); font-size: 1.5em; }
+  .card .off { font-family: var(--display); font-size: 3.5em; line-height: 1; margin: .3em 0 .15em; }
+  .card p { margin: 0; font-size: 1.3em; line-height: 1.35; }
+  .card .small { margin-top: .9em; font-size: 1em; color: #555; }
+  .card .qr { text-align: center; }
+  .card svg { display: block; width: 13em; height: 13em; }
+  .card code { display: block; margin-top: .5em; font: 700 1.35em/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .03em; }
+  .card .qr small { font-size: .95em; color: #555; }
+  @page { margin: .5in; }
+  @media print {
+    body { background: #fff; }
+    body > *:not(#cards) { display: none !important; }
+    #cards { display: flex; flex-wrap: wrap; gap: .1in; font-size: .1in; }
+    #cards.one { font-size: .17in; }
+  }
 </style>
 </head>
 <body>
@@ -171,7 +192,7 @@
   <p class="msg" id="ordersMsg" aria-live="polite"></p>
 
   <h1 class="sec">Coupon codes</h1>
-  <p class="lede">Make a batch of codes and give them to whoever you like. Each code works once, takes the percentage off the map (not the shipping), and can be limited to certain types of map. Customers enter it when they order.</p>
+  <p class="lede">Make a batch of codes and give them to whoever you like. Each code works once, takes the percentage off the map (not the shipping), and can be limited to certain types of map. Customers enter it when they order, or scan the QR code on a printed card.</p>
   <form class="shop" id="couponForm" novalidate>
     <label>Number of codes <input type="number" id="cCount" min="1" max="100" step="1" value="10"></label>
     <label>Percent off <span><input type="number" id="cPercent" min="1" max="100" step="1" value="20"> %</span></label>
@@ -203,7 +224,10 @@
   </div>
 </main>
 
+<div id="cards" aria-hidden="true"></div>
+
 <script src="js/pricing.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script>
 (function () {
   'use strict';
@@ -436,9 +460,27 @@
     if (!server.payments) { $('cMake').disabled = true; couponSay('Coupon codes need Stripe, which isn’t connected.', true); return false; }
     try { coupons = (await api('GET', null, '/api/coupons')).coupons; renderCoupons(); return true; } catch (e) { couponSay(e.message, true); return false; }
   }
+  /** A card to cut out and hand over. Its QR code opens the map maker with the code filled in. */
+  function cardHtml(c) {
+    const qr = qrcode(0, 'M');
+    qr.addData(`${location.origin}/app?mode=order&coupon=${encodeURIComponent(c.code)}`);
+    qr.make();
+    const names = c.types.map((t) => LMPrice.MAP_TYPES[t].replace(/^[A-Z]/, (x) => x.toLowerCase()));
+    return `<section class="card"><div>
+      <div class="b">mapsrkool</div>
+      <div class="off">${c.percent === 100 ? 'A free map' : `${esc(c.percent)}% off`}</div>
+      <p>${c.percent === 100 ? 'of anywhere you like' : 'a map of anywhere you like'}, designed by you and made for you.</p>
+      <p class="small">${names.length ? `For ${esc(names.join(' or '))} maps. ` : ''}${c.percent === 100 ? 'You just pay the shipping.' : 'Shipping is extra.'} US only. Works once.</p>
+    </div><div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 8, scalable: true })}<code>${esc(c.code)}</code><small>Scan, or enter it at ${esc(location.host)}</small></div></section>`;
+  }
+  function printCards(list) {
+    $('cards').innerHTML = list.map(cardHtml).join('');
+    $('cards').classList.toggle('one', list.length === 1);
+    window.print();
+  }
   function codeRow(c, o) {
     const what = c.status === 'used' ? `<span>used${o ? ` by ${esc(o.name || o.email)} (${esc(o.ref)}, ${esc(STATUS[o.status] || o.status)})` : ''}</span>`
-      : c.status === 'off' ? '<span>turned off</span>' : `<button type="button" data-off="${esc(c.id)}">Turn off</button>`;
+      : c.status === 'off' ? '<span>turned off</span>' : `<span class="do"><button type="button" data-print="${esc(c.id)}">Print card</button><button type="button" data-off="${esc(c.id)}">Turn off</button></span>`;
     return `<li class="${c.status}"><code>${esc(c.code)}</code>${what}</li>`;
   }
   function renderCoupons() {
@@ -452,7 +494,7 @@
       const left = n('unused'), isFresh = !!fresh && list.some((c) => fresh.includes(c.code));
       const types = b.types.length ? b.types.map((t) => LMPrice.MAP_TYPES[t]).join(', ') + ' only' : 'Any type of map';
       return `<article class="batch${isFresh ? ' fresh' : ''}">
-        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}</span>${left ? `<button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button>` : ''}</div>
+        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}</span>${left ? `<span class="do"><button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button><button type="button" data-cards="${esc(id)}">Print card${left === 1 ? '' : 's'}</button></span>` : ''}</div>
         <div class="meta">${b.note ? `${esc(b.note)} · ` : ''}made ${when(b.created)} · ${n('used')} of ${list.length} used${n('off') ? ` · ${n('off')} turned off` : ''}</div>
         <details data-batch="${esc(id)}"${isFresh || wasOpen.has(id) ? ' open' : ''}><summary>Codes</summary><ul class="codes">${list.map((c) => codeRow(c, usedBy.get(c.code))).join('')}</ul></details>
       </article>`;
@@ -474,7 +516,10 @@
   });
   $('batches').addEventListener('click', async (e) => {
     const cp = e.target.closest('button[data-copy]'), off = e.target.closest('button[data-off]');
-    if (cp) {
+    const one = e.target.closest('button[data-print]'), all = e.target.closest('button[data-cards]');
+    if (one) printCards(coupons.filter((c) => c.id === one.dataset.print));
+    else if (all) printCards(coupons.filter((c) => c.batch === all.dataset.cards && c.status === 'unused'));
+    else if (cp) {
       const text = coupons.filter((c) => c.batch === cp.dataset.copy && c.status === 'unused').map((c) => c.code).join('\n');
       try { await navigator.clipboard.writeText(text); couponSay('Copied, one code per line.'); } catch (err) { couponSay('Your browser blocked copying. Open “Codes” and select them instead.', true); }
     } else if (off) {
