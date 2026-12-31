@@ -189,15 +189,53 @@
   const MAP_TYPES = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic', print: '3D printed' };
   const mapType = (s) => (!s ? null : s.kind === 'print' ? 'print' : MAP_TYPES[s.style] && s.style !== 'print' ? s.style : 'lattice');
 
-  /** Take a coupon's percentage off the map (not the shipping, which is charged at cost). */
+  const MAP_WOODS = { birch: 'Birch', maple: 'Maple', cherry: 'Cherry', walnut: 'Walnut', black: 'Painted black', navy: 'Painted navy', blue: 'Painted blue', white: 'Painted white' };
+  const lower = (t) => t.replace(/^[A-Z]/, (x) => x.toLowerCase());
+  const orList = (a) => (a.length > 1 ? `${a.slice(0, -1).join(', ')} or ${a[a.length - 1]}` : a[0] || '');
+
+  /** The wood and paint a customer pays for (a printed base replaces the bottom board). */
+  function woodsUsed(s) {
+    if (s.kind === 'print') return [];
+    const based = s.style === 'lattice' && !!s.printBase && s.printBase.kind !== 'buildings';
+    const N = Math.max(1, Math.round(num(s.layers, 1))), mats = Array.isArray(s.materials) ? s.materials : [], out = new Set();
+    for (let k = based ? 1 : 0; k < N; k++) out.add(mats[k] || 'birch');
+    return [...out];
+  }
+
+  /**
+   * A coupon's limits: types and woods (lists of keys; empty means any), maxIn (longest side) and
+   * maxLayers (0 means any). Layers and woods don't apply to fully 3D-printed maps, which have neither.
+   */
+  const typeNames = (c) => orList((c.types || []).map((t) => lower(MAP_TYPES[t])));
+  const woodNames = (c) => orList((c.woods || []).map((w) => lower(MAP_WOODS[w])));
+  /** The limits beyond map type, in words: ["up to 12 in", "up to 3 layers", "in birch or walnut"] */
+  function couponLimits(c) {
+    return [c.maxIn ? `up to ${c.maxIn} in` : '', c.maxLayers ? `up to ${c.maxLayers} layer${c.maxLayers === 1 ? '' : 's'}` : '', c.woods && c.woods.length ? `in ${woodNames(c)}` : ''].filter(Boolean);
+  }
+  /** Why a coupon doesn't cover this design, as a sentence for the customer ('' if it does). */
+  function couponProblem(c, s) {
+    const why = [], print = s.kind === 'print';
+    if (c.types && c.types.length && !c.types.includes(mapType(s))) why.push(`only works on ${typeNames(c)} maps`);
+    if (c.maxIn && Math.max(num(s.W, 0), num(s.H, 0)) / MM_PER_IN > c.maxIn + 0.1) why.push(`only covers maps up to ${c.maxIn} in on the longest side`); // a little slack for sizes picked in mm
+    if (c.maxLayers && !print && Math.round(num(s.layers, 1)) > c.maxLayers) why.push(`only covers up to ${c.maxLayers} layer${c.maxLayers === 1 ? '' : 's'}`);
+    const extra = c.woods && c.woods.length ? woodsUsed(s).filter((w) => !c.woods.includes(w)) : [];
+    if (extra.length) why.push(`doesn’t cover ${orList(extra.map((w) => lower(MAP_WOODS[w] || w)))}, only ${woodNames(c)}`);
+    return why.length ? `That coupon code ${why.join('; it also ')}.` : '';
+  }
+
+  /**
+   * Take a coupon's percentage off the map. Shipping is still charged at cost, unless the coupon is for
+   * a map handed over in person (noShip). free: nothing left to pay, so there's no card payment at all.
+   */
   function applyCoupon(q, coupon) {
     if (!q.ok || !coupon) return q;
     const discount = money(q.made * coupon.percent / 100);
-    return Object.assign({}, q, { discount, coupon: { code: coupon.code, percent: coupon.percent }, total: money(q.made - discount + q.shipping) });
+    const noShip = !!coupon.noShip, shipping = noShip ? 0 : q.shipping, total = money(q.made - discount + shipping);
+    return Object.assign({}, q, { discount, coupon: { code: coupon.code, percent: coupon.percent }, noShip, shipping, total, free: total === 0 });
   }
 
   const fmt = (v) => '$' + (Math.round(v) === v ? v.toFixed(0) : v.toFixed(2));
 
-  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, applyCoupon, MAP_TYPES, mapType, fmt };
+  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, applyCoupon, MAP_TYPES, MAP_WOODS, mapType, typeNames, couponLimits, couponProblem, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.LMPrice;
 })(typeof window !== 'undefined' ? window : globalThis);

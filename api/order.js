@@ -5,6 +5,9 @@
  * Free orders (things you make for friends and family): send gift: true with the admin password as
  * "Authorization: Bearer <password>". They skip Stripe and the email, and are tracked in /admin.
  *
+ * A coupon that covers everything (100% off, no shipping) leaves nothing to pay, so that order skips
+ * Stripe too: it's kept like a free order, and both the shop owner and the customer are emailed.
+ *
  * Environment variables (set in the Vercel project, never in the code):
  *   RESEND_API_KEY     Resend API key
  *   ORDER_TO           where orders are emailed (your address)
@@ -25,8 +28,8 @@
  */
 'use strict';
 const crypto = require('crypto');
-const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount, isAdmin, blobReady, writeOrder, putOrderFile, zipUploadUrl } = require('./_lib');
-const { cleanCode, findCoupon } = require('./_coupons');
+const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount, isAdmin, blobReady, writeOrder, putOrderFile, zipUploadUrl, deleteOrderFiles, sendEmail, ownerAddresses } = require('./_lib');
+const { cleanCode, findCoupon, claimFree } = require('./_coupons');
 
 const MAX = { name: 120, email: 200, address: 1200, notes: 4000, summary: 4000, place: 200 };
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -79,8 +82,10 @@ module.exports = async function handler(req, res) {
       return res.status(502).json({ error: 'We couldn’t check your coupon code right now. Please try again in a few minutes.' });
     }
     q = LMPrice.applyCoupon(q, coupon);
-    if (q.total < 0.5) return res.status(400).json({ error: 'This order comes to less than Stripe can charge. Get in touch and we’ll sort it out for you.' });
+    if (q.free && !blobReady()) return res.status(503).json({ error: 'Free orders can’t be taken right now. Please try again later.' });
+    if (!q.free && q.total < 0.5) return res.status(400).json({ error: 'This order comes to less than Stripe can charge. Get in touch and we’ll sort it out for you.' });
   }
+  const free = !!q.free, noShip = !!q.noShip;
   const ref = 'MK-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const place = str(d.place, MAX.place) || 'Untitled map';
   const summary = str(d.summary, MAX.summary);
@@ -101,10 +106,10 @@ module.exports = async function handler(req, res) {
   const storage = blobReady();
   let upload = null;
   const record = {
-    ref, kind: gift ? 'gift' : 'paid', created: Math.floor(Date.now() / 1000), status: gift ? 'making' : 'checkout',
+    ref, kind: gift || free ? 'gift' : 'paid', created: Math.floor(Date.now() / 1000), status: gift || free ? 'making' : 'checkout',
     place, summary, name, email, address, notes,
-    price: q.ok ? q.total : null, cost: q.ok && q.cost != null ? Math.round(q.cost * 100) / 100 : null,
-    coupon: coupon ? coupon.code : undefined,
+    price: free ? q.made : q.ok ? q.total : null, cost: q.ok && q.cost != null ? Math.round(q.cost * 100) / 100 : null,
+    coupon: coupon ? coupon.code : undefined, noShip: noShip || undefined,
   };
   if (storage) {
     try {
@@ -113,20 +118,28 @@ module.exports = async function handler(req, res) {
       upload = await zipUploadUrl(ref);
     } catch (e) {
       console.error(`order ${ref}: storage failed`, e && e.message);
-      if (gift) return res.status(502).json({ error: 'The order couldn’t be saved right now. Please try again.' });
+      if (gift || free) return res.status(502).json({ error: 'The order couldn’t be saved right now. Please try again.' });
+    }
+  }
+  if (free) { // after saving, so a storage problem doesn't use up the code
+    try { await claimFree(coupon.id, ref); } catch (e) {
+      await deleteOrderFiles(ref).catch(() => {});
+      if (e.coupon) return res.status(400).json({ error: e.message, couponError: true });
+      console.error('coupon claim failed', e && e.message);
+      return res.status(502).json({ error: 'Your order couldn’t be placed right now. Please try again in a few minutes.' });
     }
   }
   if (gift) return res.status(200).json({ ok: true, ref, gift: true, total: 0, upload });
 
   const priceRows = q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td align="right">${LMPrice.fmt(l.amount)}</td></tr>`).join('') +
     (coupon ? `<tr><td>Coupon ${esc(coupon.code)} (${coupon.percent}% off)</td><td align="right">−${LMPrice.fmt(q.discount)}</td></tr>` : '') +
-    `<tr><td>Packing and shipping (US)</td><td align="right">${LMPrice.fmt(q.shipping)}</td></tr>` +
+    `<tr><td>${noShip ? 'No shipping (handed over in person)' : 'Packing and shipping (US)'}</td><td align="right">${LMPrice.fmt(q.shipping)}</td></tr>` +
     `<tr><th align="left">Total</th><th align="right">${LMPrice.fmt(q.total)}</th></tr>` +
     (q.cost != null ? `<tr><td style="color:#888">Estimated cost to make</td><td align="right" style="color:#888">${LMPrice.fmt(q.cost)}</td></tr>` : '');
 
   // Stripe Checkout first, so the email can say whether payment is pending
   let session = null;
-  if (paying) {
+  if (paying && !free) {
     const origin = `https://${req.headers['x-forwarded-host'] || req.headers.host}`;
     try {
       session = await stripe().checkout.sessions.create({
@@ -141,19 +154,19 @@ module.exports = async function handler(req, res) {
             product_data: { name: `Custom wooden map: ${place}`.slice(0, 250), description: summary.split('\n').slice(2, 4).join(' · ').slice(0, 500) || undefined },
           },
         }],
-        shipping_address_collection: { allowed_countries: ['US'] },
-        shipping_options: [{ shipping_rate_data: {
+        shipping_address_collection: noShip ? undefined : { allowed_countries: ['US'] },
+        shipping_options: noShip ? undefined : [{ shipping_rate_data: {
           type: 'fixed_amount', display_name: 'Packing and shipping (US)',
           fixed_amount: { amount: Math.round(q.shipping * 100), currency: 'usd' },
           delivery_estimate: { minimum: { unit: 'business_day', value: q.days[0] + 3 }, maximum: { unit: 'business_day', value: q.days[1] + 7 } },
         } }],
         discounts: coupon ? [{ promotion_code: coupon.id }] : undefined, // Stripe marks the code used when they finish paying
-        metadata: Object.assign({ order: ref, place: place.slice(0, 400), customer: name.slice(0, 400) }, coupon ? { coupon: coupon.code } : {}),
+        metadata: Object.assign({ order: ref, place: place.slice(0, 400), customer: name.slice(0, 400) }, coupon ? { coupon: coupon.code } : {}, noShip ? { noShip: '1' } : {}),
         // hold the amount; nothing is charged until the order is accepted in /admin
-        payment_intent_data: { capture_method: 'manual', metadata: { order: ref, place: place.slice(0, 400) }, description: `mapsrkool order ${ref}` },
+        payment_intent_data: { capture_method: 'manual', metadata: Object.assign({ order: ref, place: place.slice(0, 400) }, noShip ? { noShip: '1' } : {}), description: `mapsrkool order ${ref}` },
         custom_text: { submit: { message: `Your card is only charged once we accept your order, within ${open.confirmDays} days. If we can't take it on, the hold is released and you pay nothing.` } },
         integration_identifier: 'mapsrkool-order-qhtwzmpd',
-        success_url: `${origin}/app?paid=${ref}&days=${open.confirmDays}`,
+        success_url: `${origin}/app?paid=${ref}&days=${open.confirmDays}${noShip ? '&noship=1' : ''}`,
         cancel_url: `${origin}/app?order=cancelled`,
       });
       if (session.amount_total !== Math.round(q.total * 100)) console.error(`order ${ref}: Stripe's total (${session.amount_total}) differs from ours (${q.total})`);
@@ -163,12 +176,12 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  const html = `<h2>${session ? 'New map order (awaiting payment)' : 'New map order'}: ${esc(place)}</h2>
-<p><b>Order ${ref}</b>${session ? ` · Stripe Checkout ${esc(session.id)}. You'll get a second email once the customer pays; then accept or decline it in /admin.` : ' · Payments aren’t connected: send the customer a payment link for the total below.'}</p>
+  const html = `<h2>${session ? 'New map order (awaiting payment)' : free ? 'New free map order (coupon)' : 'New map order'}: ${esc(place)}</h2>
+<p><b>Order ${ref}</b>${session ? ` · Stripe Checkout ${esc(session.id)}. You'll get a second email once the customer pays; then accept or decline it in /admin.` : free ? ` · Coupon ${esc(coupon.code)} covers it, so there's nothing to pay. It's on your to-do list in /admin.` : ' · Payments aren’t connected: send the customer a payment link for the total below.'}</p>
 <table cellpadding="4" style="border-collapse:collapse">
 <tr><th align="left">Name</th><td>${esc(name)}</td></tr>
 <tr><th align="left">Email</th><td>${esc(email)}</td></tr>
-<tr><th align="left" valign="top">Ship to</th><td style="white-space:pre-wrap">${address ? esc(address) : 'Collected at checkout (in the payment email)'}</td></tr>
+<tr><th align="left" valign="top">Ship to</th><td style="white-space:pre-wrap">${noShip ? 'No shipping: hand it over in person' : address ? esc(address) : 'Collected at checkout (in the payment email)'}</td></tr>
 ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pre-wrap">${esc(notes)}</td></tr>` : ''}
 </table>
 <h3>Price</h3>
@@ -180,6 +193,15 @@ ${notes ? `<tr><th align="left" valign="top">Notes</th><td style="white-space:pr
   : '<b>The design ZIP was too large to attach.</b> The settings file is attached; ask the customer for the ZIP, or rebuild the design in mapsrkool from the same area and settings.'}</p>
 <p>Reply to this email to answer ${esc(name)} directly.</p>`;
 
+  if (free) { // it's saved and in /admin, so an email problem doesn't fail the order
+    const first = name.split(/\s+/)[0];
+    if (!emailOff) {
+      await sendEmail({ to: ownerAddresses(), reply_to: email, subject: `Free map order ${ref}: ${place} — ${name}`.slice(0, 200), html, attachments }).catch((e) => console.error(`order ${ref}: owner email failed`, e && e.message));
+      await sendEmail({ to: [email], reply_to: ownerAddresses()[0], subject: `We've got your map order (${ref})`,
+        html: `<p>Hi ${esc(first)},</p><p>We've got your order for a ${esc(place)} map. Your coupon covers it, so there's nothing to pay, and it will be handed to you in person.</p><p>Your order number is <b>${esc(ref)}</b>. Just reply to this email if you have a question.</p><p>mapsrkool</p>` }).catch((e) => console.error(`order ${ref}: customer email failed`, e && e.message));
+    }
+    return res.status(200).json({ ok: true, ref, total: 0, free: true, upload });
+  }
   if (emailOff) {
     console.warn(`order ${ref}: email isn't set up, so no order email was sent (preview test)`);
     forgetOpenCount();

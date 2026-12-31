@@ -45,7 +45,15 @@
   // a logo engraved on the frame: rings traced from the picture, and a small copy of the picture (src) to trace again
   st.logo = Object.assign({ rings: null, src: '', name: '', size: 12, pos: 'bottom-right', invert: false }, saved.logo || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
-  const maxLayers = () => (st.style === 'topo' ? 12 : 8);
+  // what the coupon being used covers ({ types, woods, maxIn, maxLayers }), or null: the rest is greyed out (see applyLimits)
+  let limits = null;
+  const limit = (k) => (limits && ordering() && (Array.isArray(limits[k]) ? limits[k].length : limits[k]) ? limits[k] : null);
+  const typeOk = (t) => !limit('types') || limit('types').includes(t);
+  const woodOk = (w) => !limit('woods') || limit('woods').includes(w);
+  const sizeOk = (mm) => !limit('maxIn') || mm <= (limit('maxIn') + 0.1) * MM_PER_IN;
+  const NOT_COVERED = 'Your coupon doesn’t cover this';
+  const off = (el, no) => { el.disabled = no; if (no) el.title = NOT_COVERED; else if (el.title === NOT_COVERED) el.title = ''; };
+  const maxLayers = () => Math.min(st.style === 'topo' ? 12 : 8, limit('maxLayers') || 99);
   if (st.layers > maxLayers()) st.layers = maxLayers();
   if (!Array.isArray(st.materials)) { // older saves had a single bottom-layer "finish"
     const f = saved.finish;
@@ -368,8 +376,9 @@
   const sizeInput = (which) => () => {
     const v = parseFloat($(which).value);
     if (!(v > 0)) return;
-    st[which === 'w' ? 'W' : 'H'] = fromU(v);
-    if (st.shape === 'circle') { st.W = st.H = fromU(v); }
+    const mm = sizeOk(fromU(v)) ? fromU(v) : limit('maxIn') * MM_PER_IN;
+    st[which === 'w' ? 'W' : 'H'] = mm;
+    if (st.shape === 'circle') { st.W = st.H = mm; }
     syncSizeInputs(); changed(true);
   };
   $('w').addEventListener('change', sizeInput('w'));
@@ -389,6 +398,7 @@
   function fitToOutline() {
     const [w, h] = LMBuild.outlineAspect(st.outline);
     if (w > 0 && h > 0) st.H = Math.round(st.W * (h / w) * 10) / 10;
+    if (!sizeOk(st.H)) { const k = limit('maxIn') * MM_PER_IN / st.H; st.W = Math.round(st.W * k * 10) / 10; st.H = Math.round(st.H * k * 10) / 10; }
   }
   const searchOutlines = (q) => iconSearch(q, $('outlineResults'), $('outlineNote'), (f, b) => {
     st.outline = { id: f.id, label: f.label, rings: f.rings };
@@ -424,6 +434,14 @@
     }
     return 'custom';
   }
+  /** Does the coupon cover a scheme's woods? (A printed base replaces the bottom board.) */
+  const schemeOk = (key) => key === 'custom' || schemeFor(key).slice(plateBase() ? 1 : 0).every(woodOk);
+  /** After the app itself picks woods: swap to ones the coupon covers. */
+  function fitWoods() {
+    if (st.materials.slice(plateBase() ? 1 : 0).every(woodOk)) return;
+    const key = Object.keys(LMExport.SCHEMES).find(schemeOk);
+    st.materials = key ? schemeFor(key) : st.materials.map((m) => (woodOk(m) ? m : limit('woods')[0]));
+  }
   function renderSwatches() {
     const cur = currentScheme(), n = Math.min(st.layers, 4);
     const keys = Object.keys(LMExport.SCHEMES).concat(cur === 'custom' ? ['custom'] : []);
@@ -431,7 +449,7 @@
       const mats = key === 'custom' ? st.materials.slice(-4) : LMExport.schemeMaterials(key, Math.max(2, n));
       const name = key === 'custom' ? 'Your mix' : LMExport.SCHEMES[key].name.replace(/\s*\(.*\)/, '');
       const chip = mats.map((m) => `<i style="background:${(LMExport.MATERIALS[m] || {}).color || '#888'}"></i>`).join('');
-      return `<button type="button" role="radio" aria-checked="${key === cur}" class="${key === cur ? 'on' : ''}" data-k="${key}"><span class="chip">${chip}</span>${esc(name)}</button>`;
+      return `<button type="button" role="radio" aria-checked="${key === cur}" class="${key === cur ? 'on' : ''}" data-k="${key}"${schemeOk(key) ? '' : ` disabled title="${NOT_COVERED}"`}><span class="chip">${chip}</span>${esc(name)}</button>`;
     }).join('');
     $('schemeSw').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
       if (b.dataset.k === 'custom' || b.dataset.k === currentScheme()) return;
@@ -442,9 +460,9 @@
     const N = st.layers;
     const lat = st.style === 'lattice', topo = st.style === 'topo';
     $('lCount').textContent = N;
-    $('lPlus').disabled = N >= maxLayers(); $('lMinus').disabled = N <= 1;
+    off($('lPlus'), N >= maxLayers() && !!limit('maxLayers')); $('lPlus').disabled = N >= maxLayers(); $('lMinus').disabled = N <= 1;
     $('thick').value = st.thickness;
-    document.querySelectorAll('#style button').forEach((b) => b.classList.toggle('on', b.dataset.v === st.style));
+    document.querySelectorAll('#style button').forEach((b) => { b.classList.toggle('on', b.dataset.v === st.style); off(b, !typeOk(b.dataset.v)); });
     ensureMaterials();
     $('scheme').value = currentScheme();
     renderSwatches();
@@ -478,7 +496,7 @@
       d.title = d.textContent;
       const sel = document.createElement('select');
       sel.setAttribute('aria-label', `material for layer ${k}`);
-      sel.innerHTML = Object.entries(LMExport.MATERIALS).map(([key, m]) => `<option value="${key}">${m.name}</option>`).join('');
+      sel.innerHTML = Object.entries(LMExport.MATERIALS).map(([key, m]) => `<option value="${key}"${woodOk(key) ? '' : ' disabled'}>${m.name}</option>`).join('');
       sel.value = st.materials[k - 1];
       if (k === 1 && bldgBase()) d.textContent += ' — windows for the 3D-printed buildings';
       if (k === 1 && plateBase()) {
@@ -510,7 +528,7 @@
         else if (bldgBase() && c.key === 'buildings') opts.push(`<option value="engrave">3D-printed (small ones engraved)</option>`, `<option value="outline">3D-printed (small ones drawn as a line)</option>`);
         else opts.push(`<option value="outline">Drawn as a line</option>`, `<option value="engrave">Engraved (darker)</option>`);
         // water on its own layer: adds a layer at the bottom (not with the colour printed base, which colours the water itself)
-        if (c.key === 'water' && !plateBase() && (cs.mode === 'base' || N + 1 <= maxLayers())) opts.push(`<option value="base">Its own layer at the bottom</option>`);
+        if (c.key === 'water' && !plateBase() && (cs.mode === 'base' || (N + 1 <= maxLayers() && woodOk('blue')))) opts.push(`<option value="base">Its own layer at the bottom</option>`);
       } else {
         opts.push(`<option value="engrave">Engraved on top</option>`, `<option value="outline">Drawn as a line</option>`);
         if (c.key === 'water') for (let k = 2; k < N; k++) opts.push(`<option value="depth:${k}">${ordering() ? 'Shows its real depth' + (N > 3 ? ` (${k} steps)` : '') : `Depth bands → layers 1–${k}`}</option>`);
@@ -756,7 +774,7 @@
     if (st.layers > maxLayers()) st.layers = maxLayers();
     if (st.style !== 'lattice' && sch !== 'custom') st.materials = LMExport.schemeMaterials('depth', st.layers);
     if (st.style === 'lattice' && sch === 'depth') st.materials = LMExport.schemeMaterials('birch-black', st.layers);
-    ensureMaterials();
+    ensureMaterials(); fitWoods();
     resetModes();
     for (const ic of st.icons) if (ic.mode !== 'engrave') ic.mode = 'raised';
     normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
@@ -1643,12 +1661,19 @@
     const [l, p] = document.querySelectorAll('#mode button');
     l.textContent = w === 'order' ? 'Laser-cut wood' : 'Laser cut'; p.textContent = w === 'order' ? '3D printed' : '3D print';
     setMode(st.mode);
+    applyLimits(); // coupons are for ordering; making it yourself has no limits
     if (user) {
       syncSizeInputs(); renderLayerUI(); renderPrintBaseUI(); renderLabelUI(); renderIcons(); changed();
       summarise();
     }
   }
   document.querySelectorAll('#who button').forEach((b) => b.addEventListener('click', () => setWho(b.dataset.v, true)));
+  /** Grey out what the coupon doesn't cover (nothing, without a coupon). Whatever is chosen now stays chosen. */
+  function applyLimits() {
+    document.querySelectorAll('#mode button').forEach((b) => off(b, b.dataset.v === 'print' ? !typeOk('print') : !['lattice', 'blocks', 'topo'].some(typeOk)));
+    for (const o of $('preset').options) o.disabled = o.value !== 'custom' && !o.value.split('x').every((mm) => sizeOk(+mm));
+    renderLayerUI();
+  }
   function setMode(m) {
     st.mode = m;
     document.body.classList.toggle('mode-print', m === 'print');
@@ -2006,6 +2031,7 @@
   // The price comes from the server (/api/quote, current rates); offline it falls back to the
   // default rates in pricing.js and is marked as an estimate. The server prices orders again.
   var quoteTimer = null, quoteSeq = 0, lastQuote = null;
+  let couponLink = false; // came from a coupon card's QR code (?coupon=…), and hasn't been told how it went yet
   let coupon = ''; // the coupon code being used; the server checks it with every quote
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
   function quoteSettings() {
@@ -2025,15 +2051,28 @@
     } catch (e) { console.warn('quote failed', e); return; }
     if (seq !== quoteSeq) return;
     lastQuote = q;
+    // keep the limits through a dropped connection; forget them when the code goes or turns out to be no good
+    const was = JSON.stringify(limits);
+    if (q.couponLimits) limits = q.couponLimits;
+    else if (!coupon || (q.couponError && q.payments)) limits = null;
+    if (JSON.stringify(limits) !== was) applyLimits();
     renderQuote();
   }
+  /** "It covers topographic maps, up to 12 in, up to 3 layers." — woods are easier seen than read. */
+  function coversText() {
+    if (!limits || !(limits.types.length || limits.woods.length || limits.maxIn || limits.maxLayers)) return '';
+    const what = LMPrice.couponLimits(Object.assign({}, limits, { woods: [] }));
+    const words = [limits.types.length ? `${LMPrice.typeNames(limits)} maps` : what.length ? 'maps' : '', ...what].filter(Boolean).join(', ').replace(/^maps, /, 'maps ');
+    return `${words ? ` It covers ${words}.` : ''} Anything it doesn’t cover is greyed out.`;
+  }
+  function removeCoupon() { $('couponIn').value = ''; $('notice').hidden = true; useCoupon(''); }
   const fmt = (v) => LMPrice.fmt(v);
   function quoteTable(q) {
     return `<table class="q-table">${q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td>${fmt(l.amount)}</td></tr>`).join('')}
-${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.percent}% off)</td><td>−${fmt(q.discount)}</td></tr>` : ''}<tr><td>Packing and shipping (US)</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
+${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.percent}% off)</td><td>−${fmt(q.discount)}</td></tr>` : ''}<tr><td>${q.noShip ? 'No shipping: handed to you in person' : 'Packing and shipping (US)'}</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
   }
   /** "$120 − $24 + $29 US shipping" */
-  const priceParts = (q) => `${fmt(q.made)}${q.coupon ? ` − ${fmt(q.discount)}` : ''} + ${fmt(q.shipping)} US shipping`;
+  const priceParts = (q) => `${fmt(q.made)}${q.coupon ? ` − ${fmt(q.discount)}` : ''}${q.noShip ? ', no shipping' : ` + ${fmt(q.shipping)} US shipping`}`;
   // the price bar stays pinned to the bottom of the options panel, so every change shows its price
   var shownTotal = null, flashTimer = null, quoteInView = false;
   function renderPriceBar(q) {
@@ -2073,17 +2112,34 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (maker) localStorage.setItem(MAKER_KEY, '1'); // remembered on this browser after one visit with ?maker
   } catch (e) { /* storage blocked */ }
   document.body.classList.toggle('owner', maker);
+  function showNotice(text, withCoupon) {
+    const n = $('notice');
+    n.textContent = text;
+    n.insertAdjacentHTML('beforeend', ' <button type="button" class="link">Dismiss</button>');
+    n.querySelector('button').onclick = () => { n.hidden = true; };
+    if (withCoupon) {
+      n.insertAdjacentHTML('beforeend', '<button type="button" class="link">Don’t use the coupon</button>');
+      n.lastElementChild.onclick = removeCoupon;
+    }
+    n.hidden = false;
+  }
   function renderQuote() {
     const q = lastQuote, el = $('quote');
+    if (couponLink && q) {
+      couponLink = false;
+      showNotice(q.coupon ? `Your coupon is ready: ${q.coupon.percent}% off.${coversText()} Design your map, then choose “Order this map” and the discount is taken off.`
+        : couponText(q) + (q.couponWrongMap ? ' Change your map to fit and the discount is taken off. Anything it doesn’t cover is greyed out.' : ''), !!q.couponLimits);
+    }
     renderPriceBar(q);
     if (!q) { el.hidden = true; return; }
     el.hidden = false;
     if (!q.ok) { el.innerHTML = `<p class="q-note">${esc(q.reason)}</p>`; $('orderBtn').textContent = 'Order this map'; $('orderBtn').disabled = !maker; return; }
     const closed = q.accepting === false;
     const open = el.querySelector('details') && el.querySelector('details').open;
-    el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
-<p class="q-sub">${priceParts(q)} · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>${coupon ? `<p class="q-sub q-coupon${q.coupon ? '' : ' err'}">${esc(couponText(q))}</p>` : ''}
+    el.innerHTML = `<div class="q-head"><span>We make it and ${q.noShip ? 'hand it' : 'ship it'} to you</span><b>${fmt(q.total)}</b></div>
+<p class="q-sub">${priceParts(q)} · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>${coupon ? `<p class="q-sub q-coupon${q.coupon ? '' : ' err'}">${esc(couponText(q))} <button type="button" class="link" id="qCouponOff">Remove</button></p>` : ''}
 <details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
+    if ($('qCouponOff')) $('qCouponOff').onclick = removeCoupon;
     $('orderBtn').textContent = closed && !maker ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
     $('orderBtn').disabled = closed && !maker;
   }
@@ -2129,10 +2185,10 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     $('orderCoupon').hidden = !pay || !(q && q.ok);
     renderCoupon();
     $('orderIntro').textContent = gift ? 'A free order: nothing is charged and nobody is emailed. The full print files are saved, and the order shows in /admin until you mark it given.'
-      : closed ? q.reason : pay
-      ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
+      : closed ? q.reason : pay && q.free ? 'Your coupon covers everything, so there’s nothing to pay. We make the map you’ve designed and it’s handed to you in person.' : pay
+      ? `We make the map you’ve designed and ${q.noShip ? 'hand it' : 'ship it'} to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
       : 'We’ll make the map you’ve designed and email you how to pay. Your design is sent with your order.';
-    $('orderSend').textContent = gift ? 'Save free order' : pay && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
+    $('orderSend').textContent = gift ? 'Save free order' : pay && q && q.free ? 'Place free order' : pay && q && q.ok ? `Continue to payment · ${fmt(q.total)}` : 'Send order';
     $('orderSend').disabled = !gift && !!(q && (!q.ok || closed));
   }
   $('orderGiftOn').addEventListener('change', () => { orderMode(); if (giftOn()) $('orderForm').elements.makerpw.focus(); });
@@ -2224,6 +2280,11 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
         setTimeout(() => { $('orderDlg').close(); f.reset(); orderMode(); }, 3500);
         return;
       }
+      if (out.free) {
+        $('orderDlg').close(); f.reset(); coupon = ''; scheduleQuote();
+        showThanks({ ref: out.ref, noShip: true, free: true });
+        return;
+      }
       // a paid order goes ahead even if the upload failed: the settings and preview reached the shop
       if (out.url) { say('Taking you to payment…'); window.location.href = out.url; return; }
       say(`Thanks, ${v('name').split(' ')[0]}! Your order ${out.ref || ''} is on its way. We'll email you at ${v('email')} with how to pay.`);
@@ -2236,21 +2297,26 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     }
   });
 
+  function showThanks({ ref, days, noShip, free }) {
+    $('thanksRef').textContent = ref;
+    if (days) $('thanksDays').textContent = `${days} day${days === 1 ? '' : 's'}`;
+    if (free) {
+      $('thanksLook').innerHTML = '<b>We look over your design</b> and email you if we have a question.';
+      $('thanksPay').innerHTML = '<b>There’s nothing to pay.</b> Your coupon covers it.';
+    }
+    if (noShip) $('thanksShip').innerHTML = '<b>We make your map</b> and it’s handed to you in person.';
+    $('thanksDlg').showModal();
+  }
   // back from Stripe Checkout
   {
-    const qs = new URLSearchParams(location.search), n = $('notice');
+    const qs = new URLSearchParams(location.search);
     const paid = qs.get('paid'), cancelled = qs.get('order') === 'cancelled';
     if (paid) {
       const days = Math.max(1, Math.min(6, parseInt(qs.get('days'), 10) || 2));
-      $('thanksRef').textContent = paid.replace(/[^\w-]/g, '');
-      $('thanksDays').textContent = `${days} day${days === 1 ? '' : 's'}`;
-      $('thanksDlg').showModal();
+      showThanks({ ref: paid.replace(/[^\w-]/g, ''), days, noShip: qs.get('noship') === '1' });
       history.replaceState(null, '', location.pathname);
     } else if (cancelled) {
-      n.innerHTML = 'Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.';
-      n.insertAdjacentHTML('beforeend', ' <button type="button" class="link">Dismiss</button>');
-      n.querySelector('button').onclick = () => { n.hidden = true; };
-      n.hidden = false;
+      showNotice('Payment cancelled, so nothing was charged. Your design is still here whenever you’re ready.');
       history.replaceState(null, '', location.pathname);
     }
   }
@@ -2339,6 +2405,17 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (want) {
       setWho(want, true);
       const u = new URL(location.href); u.searchParams.delete('mode');
+      history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
+  }
+  // a coupon card's QR code opens /app?mode=order&coupon=CODE
+  {
+    const u = new URL(location.href), code = u.searchParams.get('coupon');
+    if (code) {
+      $('couponIn').value = code.slice(0, 40);
+      couponLink = true;
+      useCoupon(typedCoupon());
+      u.searchParams.delete('coupon');
       history.replaceState(null, '', u.pathname + u.search + u.hash);
     }
   }
