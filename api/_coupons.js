@@ -35,6 +35,9 @@ function view(pc) {
   };
 }
 
+/** What the map maker greys out. */
+const limitsOf = ({ types, woods, maxIn, maxLayers }) => ({ types, woods, maxIn, maxLayers });
+
 /** The code, if it can be used on this design; otherwise throws an error to show the customer. */
 async function findCoupon(input, settings) {
   const code = cleanCode(input);
@@ -46,7 +49,7 @@ async function findCoupon(input, settings) {
   if (c.status === 'used') throw bad('That coupon code has already been used.');
   if (c.status === 'off') throw bad('That coupon code is no longer valid.');
   const problem = LMPrice.couponProblem(c, settings);
-  if (problem) throw Object.assign(bad(problem), { wrongMap: true });
+  if (problem) throw Object.assign(bad(problem), { wrongMap: true, limits: limitsOf(c) });
   return c;
 }
 
@@ -113,4 +116,4 @@ async function turnOff(id) {
   await stripe().promotionCodes.update(id, { active: false });
 }
 
-module.exports = { cleanCode, findCoupon, listCoupons, makeCoupons, claimFree, turnOff };
+module.exports = { cleanCode, limitsOf, findCoupon, listCoupons, makeCoupons, claimFree, turnOff };
