@@ -1674,6 +1674,23 @@
     for (const o of $('preset').options) o.disabled = o.value !== 'custom' && !o.value.split('x').every((mm) => sizeOk(+mm));
     renderLayerUI();
   }
+  /** Change the design to one the coupon covers, touching only what doesn't fit. True if anything changed. */
+  function fitToCoupon() {
+    const before = JSON.stringify([st.mode, st.style, st.W, st.H, st.layers, st.materials]);
+    const wooden = ['lattice', 'blocks', 'topo'].filter(typeOk);
+    if (st.mode === 'print' ? !typeOk('print') : !wooden.length) document.querySelector(`#mode [data-v=${st.mode === 'print' ? 'laser' : 'print'}]`).click();
+    if (st.mode !== 'print' && wooden.length && !typeOk(st.style)) document.querySelector(`#style [data-v=${wooden[0]}]`).click();
+    if (!sizeOk(st.W) || !sizeOk(st.H)) { // same proportions, as big as the coupon allows
+      const k = limit('maxIn') * MM_PER_IN / Math.max(st.W, st.H);
+      st.W = Math.round(st.W * k * 10) / 10; st.H = Math.round(st.H * k * 10) / 10;
+      syncSizeInputs(); changed(true);
+    }
+    if (st.mode !== 'print') {
+      if (st.layers > maxLayers()) setLayers(maxLayers());
+      ensureMaterials(); fitWoods(); renderLayerUI(); renderIcons(); repaintPreview();
+    }
+    return JSON.stringify([st.mode, st.style, st.W, st.H, st.layers, st.materials]) !== before;
+  }
   function setMode(m) {
     st.mode = m;
     document.body.classList.toggle('mode-print', m === 'print');
@@ -2031,6 +2048,7 @@
   // The price comes from the server (/api/quote, current rates); offline it falls back to the
   // default rates in pricing.js and is marked as an estimate. The server prices orders again.
   var quoteTimer = null, quoteSeq = 0, lastQuote = null;
+  let couponFitted = false; // the design was changed to fit that coupon
   let couponLink = false; // came from a coupon card's QR code (?coupon=…), and hasn't been told how it went yet
   let coupon = ''; // the coupon code being used; the server checks it with every quote
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
@@ -2056,6 +2074,11 @@
     if (q.couponLimits) limits = q.couponLimits;
     else if (!coupon || (q.couponError && q.payments)) limits = null;
     if (JSON.stringify(limits) !== was) applyLimits();
+    // from a coupon card, start with a design it covers (once), then price that; a code typed in later leaves the design alone
+    if (couponLink && q.couponWrongMap && !couponFitted) {
+      couponFitted = fitToCoupon();
+      if (couponFitted) { clearTimeout(quoteTimer); return refreshQuote(); }
+    }
     renderQuote();
   }
   /** "It covers topographic maps, up to 12 in, up to 3 layers." — woods are easier seen than read. */
@@ -2127,7 +2150,7 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     const q = lastQuote, el = $('quote');
     if (couponLink && q) {
       couponLink = false;
-      showNotice(q.coupon ? `Your coupon is ready: ${q.coupon.percent}% off.${coversText()} Design your map, then choose “Order this map” and the discount is taken off.`
+      showNotice(q.coupon ? `Your coupon is ready: ${q.coupon.percent}% off.${couponFitted ? ' We’ve set up a design it covers.' : ''}${coversText()} Design your map, then choose “Order this map” and the discount is taken off.`
         : couponText(q) + (q.couponWrongMap ? ' Change your map to fit and the discount is taken off. Anything it doesn’t cover is greyed out.' : ''), !!q.couponLimits);
     }
     renderPriceBar(q);
