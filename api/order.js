@@ -17,7 +17,7 @@
  *
  * Request: POST JSON { name, email, address, notes, website (spam trap, must be empty), gift,
  *   design: { place, summary, settings: { meta, settings } }, preview (PNG data URL),
- *   zip (base64, only when storage isn't connected), zipName }
+ *   coupon (optional code), zip (base64, only when storage isn't connected), zipName }
  * Response: { ok, ref, total, url (Stripe Checkout, when payments are on),
  *   upload: { url, headers } where the browser PUTs the full design ZIP (when storage is connected) }
  *
@@ -26,6 +26,7 @@
 'use strict';
 const crypto = require('crypto');
 const { LMPrice, loadRates, paymentsReady, stripe, orderStatus, forgetOpenCount, isAdmin, blobReady, writeOrder, putOrderFile, zipUploadUrl } = require('./_lib');
+const { cleanCode, findCoupon } = require('./_coupons');
 
 const MAX = { name: 120, email: 200, address: 1200, notes: 4000, summary: 4000, place: 200 };
 const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -64,10 +65,22 @@ module.exports = async function handler(req, res) {
   const d = b.design && typeof b.design === 'object' ? b.design : {};
   const built = d.settings && typeof d.settings === 'object' ? d.settings.settings : null;
   const { rates } = await loadRates();
-  const q = LMPrice.quote(built, rates);
+  let q = LMPrice.quote(built, rates);
   if (!q.ok && !gift) return res.status(400).json({ error: q.reason });
   const open = gift ? { accepting: true, confirmDays: 2 } : await orderStatus(); // your own orders ignore the pause and the limit
   if (!open.accepting) return res.status(409).json({ error: open.reason, closed: true });
+  // a code that no longer works stops the order, rather than quietly charging the full price
+  let coupon = null;
+  if (!gift && cleanCode(b.coupon)) {
+    if (!paying) return res.status(400).json({ error: 'Coupon codes can’t be used right now. Remove the code to order at the full price.', couponError: true });
+    try { coupon = await findCoupon(b.coupon, built); } catch (e) {
+      if (e.coupon) return res.status(400).json({ error: e.message, couponError: true });
+      console.error('coupon check failed', e && e.message);
+      return res.status(502).json({ error: 'We couldn’t check your coupon code right now. Please try again in a few minutes.' });
+    }
+    q = LMPrice.applyCoupon(q, coupon);
+    if (q.total < 0.5) return res.status(400).json({ error: 'This order comes to less than Stripe can charge. Get in touch and we’ll sort it out for you.' });
+  }
   const ref = 'MK-' + crypto.randomBytes(4).toString('hex').toUpperCase();
   const place = str(d.place, MAX.place) || 'Untitled map';
   const summary = str(d.summary, MAX.summary);
@@ -91,6 +104,7 @@ module.exports = async function handler(req, res) {
     ref, kind: gift ? 'gift' : 'paid', created: Math.floor(Date.now() / 1000), status: gift ? 'making' : 'checkout',
     place, summary, name, email, address, notes,
     price: q.ok ? q.total : null, cost: q.ok && q.cost != null ? Math.round(q.cost * 100) / 100 : null,
+    coupon: coupon ? coupon.code : undefined,
   };
   if (storage) {
     try {
@@ -105,6 +119,7 @@ module.exports = async function handler(req, res) {
   if (gift) return res.status(200).json({ ok: true, ref, gift: true, total: 0, upload });
 
   const priceRows = q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td align="right">${LMPrice.fmt(l.amount)}</td></tr>`).join('') +
+    (coupon ? `<tr><td>Coupon ${esc(coupon.code)} (${coupon.percent}% off)</td><td align="right">−${LMPrice.fmt(q.discount)}</td></tr>` : '') +
     `<tr><td>Packing and shipping (US)</td><td align="right">${LMPrice.fmt(q.shipping)}</td></tr>` +
     `<tr><th align="left">Total</th><th align="right">${LMPrice.fmt(q.total)}</th></tr>` +
     (q.cost != null ? `<tr><td style="color:#888">Estimated cost to make</td><td align="right" style="color:#888">${LMPrice.fmt(q.cost)}</td></tr>` : '');
@@ -132,7 +147,8 @@ module.exports = async function handler(req, res) {
           fixed_amount: { amount: Math.round(q.shipping * 100), currency: 'usd' },
           delivery_estimate: { minimum: { unit: 'business_day', value: q.days[0] + 3 }, maximum: { unit: 'business_day', value: q.days[1] + 7 } },
         } }],
-        metadata: { order: ref, place: place.slice(0, 400), customer: name.slice(0, 400) },
+        discounts: coupon ? [{ promotion_code: coupon.id }] : undefined, // Stripe marks the code used when they finish paying
+        metadata: Object.assign({ order: ref, place: place.slice(0, 400), customer: name.slice(0, 400) }, coupon ? { coupon: coupon.code } : {}),
         // hold the amount; nothing is charged until the order is accepted in /admin
         payment_intent_data: { capture_method: 'manual', metadata: { order: ref, place: place.slice(0, 400) }, description: `mapsrkool order ${ref}` },
         custom_text: { submit: { message: `Your card is only charged once we accept your order, within ${open.confirmDays} days. If we can't take it on, the hold is released and you pay nothing.` } },
@@ -140,6 +156,7 @@ module.exports = async function handler(req, res) {
         success_url: `${origin}/app?paid=${ref}&days=${open.confirmDays}`,
         cancel_url: `${origin}/app?order=cancelled`,
       });
+      if (session.amount_total !== Math.round(q.total * 100)) console.error(`order ${ref}: Stripe's total (${session.amount_total}) differs from ours (${q.total})`);
     } catch (e) {
       console.error('stripe checkout failed', e && e.message);
       return res.status(502).json({ error: 'Payment couldn’t be started right now. Please try again in a few minutes.' });

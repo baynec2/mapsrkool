@@ -1,0 +1,96 @@
+/*
+ * api/_coupons.js — coupon codes (shared; not served). They live in Stripe, so Stripe enforces "one use each":
+ *   a batch made in /admin  = one Stripe coupon (the percent off)
+ *   each code in it         = one Stripe promotion code, with max_redemptions 1
+ * Which map types a code works on, and the owner's note, are in the promotion code's metadata; we check
+ * the types ourselves. Test sites use the Stripe sandbox, so their codes don't work on the live site.
+ */
+'use strict';
+const crypto = require('crypto');
+const { LMPrice, stripe } = require('./_lib');
+
+const APP = 'mapsrkool';
+const MAX_BATCH = 100, MAX_LISTED = 1000;
+const bad = (message) => Object.assign(new Error(message), { status: 400, coupon: true });
+
+/** How people type codes varies: "map k7q2-m9xd" is MAPK7Q2M9XD. */
+const cleanCode = (v) => (typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 40) : '');
+
+const LETTERS = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'; // no look-alikes (0/O, 1/I/L, U/V)
+const newCode = () => 'MAP' + Array.from({ length: 8 }, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+
+/** Types this code works on; [] means any map. */
+const typesOf = (pc) => String((pc.metadata && pc.metadata.types) || '').split(',').filter((t) => LMPrice.MAP_TYPES[t]);
+
+function view(pc) {
+  const c = pc.promotion && pc.promotion.coupon;
+  return {
+    id: pc.id, code: pc.code, created: pc.created, batch: c && typeof c === 'object' ? c.id : c,
+    percent: c && typeof c === 'object' ? c.percent_off : null,
+    types: typesOf(pc), note: (pc.metadata && pc.metadata.note) || '',
+    status: pc.times_redeemed > 0 ? 'used' : pc.active ? 'unused' : 'off',
+  };
+}
+
+/** The code, if it can be used on this design; otherwise throws an error to show the customer. */
+async function findCoupon(input, settings) {
+  const code = cleanCode(input);
+  if (!code) throw bad('Enter a coupon code.');
+  const page = await stripe().promotionCodes.list({ code, limit: 10, expand: ['data.promotion.coupon'] });
+  const ours = page.data.filter((pc) => pc.metadata && pc.metadata.app === APP).map(view);
+  const c = ours.find((x) => x.status === 'unused') || ours[0];
+  if (!c || !(c.percent > 0)) throw bad('We don’t recognise that coupon code.');
+  if (c.status === 'used') throw bad('That coupon code has already been used.');
+  if (c.status === 'off') throw bad('That coupon code is no longer valid.');
+  if (c.types.length && !c.types.includes(LMPrice.mapType(settings))) {
+    throw bad(`That coupon code only works on ${c.types.map((t) => LMPrice.MAP_TYPES[t].replace(/^[A-Z]/, (x) => x.toLowerCase())).join(' or ')} maps.`);
+  }
+  return c;
+}
+
+async function listCoupons() {
+  const out = [];
+  for await (const pc of stripe().promotionCodes.list({ limit: 100, expand: ['data.promotion.coupon'] })) {
+    if (pc.metadata && pc.metadata.app === APP) out.push(view(pc));
+    if (out.length >= MAX_LISTED) break;
+  }
+  return out;
+}
+
+async function makeCoupons(input) {
+  const b = input || {};
+  const count = Number(b.count), percent = Number(b.percent);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_BATCH) throw bad(`Make between 1 and ${MAX_BATCH} codes at a time.`);
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) throw bad('Percent off must be a whole number from 1 to 100.');
+  const all = Object.keys(LMPrice.MAP_TYPES);
+  const types = all.filter((t) => Array.isArray(b.types) && b.types.includes(t));
+  if (!types.length) throw bad('Pick at least one type of map.');
+  const metadata = { app: APP, types: types.length === all.length ? '' : types.join(','), note: String(b.note || '').trim().slice(0, 200) };
+  const coupon = await stripe().coupons.create({ percent_off: percent, duration: 'once', name: `${percent}% off your map`, metadata: { app: APP } });
+  const made = [];
+  try {
+    while (made.length < count) { // a few at a time, to stay under Stripe's rate limit
+      const n = Math.min(5, count - made.length);
+      const got = await Promise.allSettled(Array.from({ length: n }, () => stripe().promotionCodes.create({
+        promotion: { type: 'coupon', coupon: coupon.id }, code: newCode(), max_redemptions: 1, metadata,
+      })));
+      made.push(...got.filter((r) => r.status === 'fulfilled').map((r) => r.value.code));
+      const failed = got.find((r) => r.status === 'rejected');
+      if (failed) throw failed.reason;
+    }
+  } catch (e) {
+    if (!made.length) throw e;
+    console.error('coupon batch stopped early', e && e.message);
+    return { made, error: `Only ${made.length} of ${count} codes were made: ${e.message}` };
+  }
+  return { made };
+}
+
+async function turnOff(id) {
+  if (!/^promo_[A-Za-z0-9_]+$/.test(String(id || ''))) throw bad('Which code?');
+  const pc = await stripe().promotionCodes.retrieve(id);
+  if (!pc.metadata || pc.metadata.app !== APP) throw bad('That isn’t a mapsrkool code.');
+  await stripe().promotionCodes.update(id, { active: false });
+}
+
+module.exports = { cleanCode, findCoupon, listCoupons, makeCoupons, turnOff };
