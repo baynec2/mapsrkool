@@ -3,7 +3,7 @@
  *   POST { settings (the map maker's build settings), coupon (optional code) } → { ok, lines, made, shipping, total, days, payments, storage,
  *        accepting (are we taking orders), reason (why not), confirmDays,
  *        and with a code: discount and coupon: { code, percent }, or couponError (why it doesn't work here;
- *        couponWrongMap: true if it would on another type of map) }
+ *        couponWrongMap: true if it would on a different design) }
  */
 'use strict';
 const { LMPrice, loadRates, paymentsReady, orderStatus, blobReady } = require('./_lib');

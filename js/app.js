@@ -2086,7 +2086,7 @@ ${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.perce
     if (couponLink && q) {
       couponLink = false;
       showNotice(q.coupon ? `Your coupon is ready: ${q.coupon.percent}% off. Design your map, then choose “Order this map” and the discount is taken off.`
-        : couponText(q) + (q.couponWrongMap ? ' Choose that type and your discount is taken off.' : ''));
+        : couponText(q) + (q.couponWrongMap ? ' Change your map to fit and the discount is taken off.' : ''));
     }
     renderPriceBar(q);
     if (!q) { el.hidden = true; return; }
