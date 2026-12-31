@@ -80,6 +80,7 @@
   .shop { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 22px; padding: 16px 18px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; margin-bottom: 14px; }
   .shop label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--ink-2); }
   .shop input[type=number] { width: 90px; }
+  .shop label { max-width: 100%; }
   .shop input[type=text] { width: 320px; max-width: 100%; }
   .toggle { display: inline-flex; border: 1px solid var(--field-line); border-radius: 999px; padding: 3px; }
   .toggle button { border: 0; padding: 6px 14px; }
@@ -111,6 +112,23 @@
   .order .due { font-size: 12.5px; color: var(--score); }
   .order .due.late { color: var(--err); font-weight: 700; }
   .empty { padding: 22px; text-align: center; color: var(--muted); background: var(--sheet); border: 1px dashed var(--rule); border-radius: 12px; }
+  .shop fieldset { border: 0; margin: 0; padding: 0; font-size: 12.5px; color: var(--ink-2); }
+  .shop legend { padding: 0; margin-bottom: 4px; }
+  .shop fieldset div { display: flex; flex-wrap: wrap; gap: 6px 14px; min-height: 38px; align-items: center; }
+  .shop fieldset label { flex-direction: row; align-items: center; gap: 6px; font-size: 13.5px; color: var(--ink); }
+  .batches { display: grid; gap: 10px; }
+  .batch { padding: 14px 18px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; }
+  .batch.fresh { border-color: var(--kerf); }
+  .batch .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .batch .pct { font-family: var(--display); font-size: 18px; }
+  .batch .top button { margin-left: auto; padding: 5px 14px; font-size: 13px; }
+  .batch .meta { font-size: 13px; color: var(--ink-2); }
+  .batch summary { cursor: pointer; color: var(--kerf); font-size: 13px; margin-top: 6px; }
+  .codes { list-style: none; margin: 8px 0 0; padding: 0; }
+  .codes li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 34px; padding: 4px 0; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+  .codes code { font: 600 14px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--ink); letter-spacing: .04em; user-select: all; }
+  .codes li.used code, .codes li.off code { color: var(--muted); text-decoration: line-through; }
+  .codes button { margin-left: auto; padding: 3px 12px; font-size: 12.5px; }
   @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } aside { position: static; } .rate { grid-template-columns: 1fr; } .rate .val { grid-row: auto; grid-column: 1; align-items: flex-start; } }
 </style>
 </head>
@@ -151,6 +169,18 @@
   </div>
   <div class="orders" id="orders"></div>
   <p class="msg" id="ordersMsg" aria-live="polite"></p>
+
+  <h1 class="sec">Coupon codes</h1>
+  <p class="lede">Make a batch of codes and give them to whoever you like. Each code works once, takes the percentage off the map (not the shipping), and can be limited to certain types of map. Customers enter it when they order.</p>
+  <form class="shop" id="couponForm" novalidate>
+    <label>Number of codes <input type="number" id="cCount" min="1" max="100" step="1" value="10"></label>
+    <label>Percent off <span><input type="number" id="cPercent" min="1" max="100" step="1" value="20"> %</span></label>
+    <fieldset><legend>Works on</legend><div id="cTypes"></div></fieldset>
+    <label>Note to yourself (optional) <input type="text" id="cNote" maxlength="200" placeholder="e.g. Craft fair, January"></label>
+    <button type="submit" id="cMake" class="primary">Make codes</button>
+  </form>
+  <p class="msg" id="couponMsg" aria-live="polite"></p>
+  <div class="batches" id="batches"></div>
 
   <h1 class="sec">Prices</h1>
   <p class="lede">What each part of a map costs us, and how we price it. Customers see a live price in the map maker, and orders are charged at these rates. The defaults are researched best guesses: change any of them as you learn what real orders cost.</p>
@@ -327,7 +357,7 @@
       const files = has('design.zip') ? `<button type="button" class="zip" data-dl="${o.ref}" data-name="design.zip">Download print files · ${mb(o.zipBytes)}</button>`
         : `<span>${gift || has('order.json') ? 'The print files didn’t upload; rebuild them from the settings.' : 'Print files: in the order email with this order number.'}</span>`;
       const extras = (has('settings.json') ? `<button type="button" data-dl="${o.ref}" data-name="settings.json">Settings</button>` : '') + (has('preview.png') ? `<button type="button" data-dl="${o.ref}" data-name="preview.png">Preview</button>` : '');
-      const amt = gift ? `<span class="pill gift">Free${o.price ? ` · worth $${o.price}` : ''}${o.cost ? ` · costs ~$${Math.round(o.cost)}` : ''}</span>` : `<span class="amt">$${(o.amount / 100).toFixed(2)}</span>`;
+      const amt = gift ? `<span class="pill gift">Free${o.price ? ` · worth $${o.price}` : ''}${o.cost ? ` · costs ~$${Math.round(o.cost)}` : ''}</span>` : `<span class="amt">$${(o.amount / 100).toFixed(2)}</span>${o.coupon ? `<span class="pill gift">Coupon ${esc(o.coupon)} · −$${(o.discount / 100).toFixed(2)}</span>` : ''}`;
       const who = gift ? `<span>for ${esc(o.name)}${o.email ? ` &lt;${esc(o.email)}&gt;` : ''}</span><span>made ${when(o.created)}</span>${o.shipped ? `<span>given ${new Date(o.shipped).toLocaleDateString()}</span>` : ''}`
         : `<span>${esc(o.name)} &lt;${esc(o.email)}&gt;</span><span>ordered ${when(o.created)}</span>${o.shipped ? `<span>shipped ${new Date(o.shipped).toLocaleDateString()}${o.tracking ? `, ${esc(o.tracking)}` : ''}</span>` : ''}`;
       return `<article class="order ${o.status}${gift ? ' gift' : ''}">
@@ -379,7 +409,7 @@
     if (act === 'delete' && !confirm(`Delete free order ${o.ref} (${o.place || 'map'} for ${o.name}) and its files? This can’t be undone.`)) return;
     if (act === 'accept' && !confirm(`Accept order ${o.ref} and charge $${(o.amount / 100).toFixed(2)} to ${o.name || 'the customer'}?`)) return;
     if (act === 'decline') {
-      const note = prompt(`Decline order ${o.ref}? The hold is released and ${o.name || 'the customer'} is emailed.\n\nAdd a note for them (optional):`, '');
+      const note = prompt(`Decline order ${o.ref}? The hold is released and ${o.name || 'the customer'} is emailed.${o.coupon ? ` Their coupon code (${o.coupon}) stays used, so you may want to make them a new one and put it in the note.` : ''}\n\nAdd a note for them (optional):`, '');
       if (note === null) return;
       body.message = note;
     }
@@ -397,12 +427,70 @@
     } catch (err) { b.disabled = false; $('ordersMsg').classList.add('err'); $('ordersMsg').textContent = err.message; }
   });
 
+  // ---------- coupon codes ----------
+  let coupons = null, fresh = null; // fresh: the codes just made
+  $('cTypes').innerHTML = Object.entries(LMPrice.MAP_TYPES).map(([k, l]) => `<label><input type="checkbox" value="${k}" checked> ${esc(l)}</label>`).join('');
+  const couponSay = (msg, err) => { $('couponMsg').textContent = msg; $('couponMsg').classList.toggle('err', !!err); };
+  /** True if the list loaded (otherwise the reason is on the page). */
+  async function loadCoupons() {
+    if (!server.payments) { $('cMake').disabled = true; couponSay('Coupon codes need Stripe, which isn’t connected.', true); return false; }
+    try { coupons = (await api('GET', null, '/api/coupons')).coupons; renderCoupons(); return true; } catch (e) { couponSay(e.message, true); return false; }
+  }
+  function codeRow(c, o) {
+    const what = c.status === 'used' ? `<span>used${o ? ` by ${esc(o.name || o.email)} (${esc(o.ref)}, ${esc(STATUS[o.status] || o.status)})` : ''}</span>`
+      : c.status === 'off' ? '<span>turned off</span>' : `<button type="button" data-off="${esc(c.id)}">Turn off</button>`;
+    return `<li class="${c.status}"><code>${esc(c.code)}</code>${what}</li>`;
+  }
+  function renderCoupons() {
+    if (!coupons.length) { $('batches').innerHTML = '<div class="empty">No codes yet.</div>'; return; }
+    const groups = new Map();
+    for (const c of coupons) { if (!groups.has(c.batch)) groups.set(c.batch, []); groups.get(c.batch).push(c); }
+    const usedBy = new Map(((book && book.orders) || []).filter((o) => o.coupon).map((o) => [o.coupon, o]));
+    const wasOpen = new Set([...$('batches').querySelectorAll('details[open]')].map((d) => d.dataset.batch));
+    $('batches').innerHTML = [...groups].map(([id, list]) => {
+      const b = list[0], n = (s) => list.filter((c) => c.status === s).length;
+      const left = n('unused'), isFresh = !!fresh && list.some((c) => fresh.includes(c.code));
+      const types = b.types.length ? b.types.map((t) => LMPrice.MAP_TYPES[t]).join(', ') + ' only' : 'Any type of map';
+      return `<article class="batch${isFresh ? ' fresh' : ''}">
+        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}</span>${left ? `<button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button>` : ''}</div>
+        <div class="meta">${b.note ? `${esc(b.note)} · ` : ''}made ${when(b.created)} · ${n('used')} of ${list.length} used${n('off') ? ` · ${n('off')} turned off` : ''}</div>
+        <details data-batch="${esc(id)}"${isFresh || wasOpen.has(id) ? ' open' : ''}><summary>Codes</summary><ul class="codes">${list.map((c) => codeRow(c, usedBy.get(c.code))).join('')}</ul></details>
+      </article>`;
+    }).join('');
+  }
+  $('couponForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const types = [...$('cTypes').querySelectorAll('input:checked')].map((x) => x.value);
+    $('cMake').disabled = true; couponSay('Making codes…');
+    try {
+      const r = await api('POST', { action: 'make', count: +$('cCount').value, percent: +$('cPercent').value, types, note: $('cNote').value }, '/api/coupons');
+      fresh = r.made;
+      $('cNote').value = '';
+      const listed = await loadCoupons();
+      if (r.error) couponSay(r.error, true);
+      else if (listed) couponSay(`Made ${r.made.length} code${r.made.length === 1 ? '' : 's'}.${server.stripeMode === 'test' ? ' Stripe is in test mode here, so these don’t work on the live site.' : ''}`);
+    } catch (err) { couponSay(err.message, true); }
+    $('cMake').disabled = false;
+  });
+  $('batches').addEventListener('click', async (e) => {
+    const cp = e.target.closest('button[data-copy]'), off = e.target.closest('button[data-off]');
+    if (cp) {
+      const text = coupons.filter((c) => c.batch === cp.dataset.copy && c.status === 'unused').map((c) => c.code).join('\n');
+      try { await navigator.clipboard.writeText(text); couponSay('Copied, one code per line.'); } catch (err) { couponSay('Your browser blocked copying. Open “Codes” and select them instead.', true); }
+    } else if (off) {
+      const c = coupons.find((x) => x.id === off.dataset.off);
+      if (!confirm(`Turn off ${c.code}? Whoever has it won’t be able to use it.`)) return;
+      off.disabled = true;
+      try { await api('POST', { action: 'off', id: c.id }, '/api/coupons'); if (await loadCoupons()) couponSay(`${c.code} is turned off.`); } catch (err) { off.disabled = false; couponSay(err.message, true); }
+    }
+  });
+
   async function open() {
     server = await api('GET');
     edits = {};
     $('signin').hidden = true; $('admin').hidden = false; $('signout').hidden = false;
     renderSetup(); renderGroups(); fill(); refresh(); showSaved();
-    loadOrders();
+    loadOrders().then(loadCoupons); // orders first: they say who used each code
   }
 
   $('signinForm').addEventListener('submit', async (e) => {
@@ -430,7 +518,7 @@
     }
   });
   window.addEventListener('beforeunload', (e) => { if (server && changedKeys().length) { e.preventDefault(); e.returnValue = ''; } });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && book) loadOrders(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && book) loadOrders().then(loadCoupons); });
 
   if (pw) open().catch(() => { sessionStorage.removeItem(KEY); pw = ''; });
 })();

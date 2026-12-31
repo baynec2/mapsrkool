@@ -432,6 +432,11 @@
         <h3>Order this map</h3>
         <p class="hint small" id="orderIntro">We'll make the map you've designed and ship it to you. Your design is sent with your order.</p>
         <div class="order-quote" id="orderQuote"></div>
+        <div class="order-coupon" id="orderCoupon" hidden>
+          <label class="field" for="couponIn"><span>Coupon code <small class="opt">(optional)</small></span></label>
+          <div class="row"><input id="couponIn" name="coupon" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-describedby="couponMsg"><button type="button" id="couponBtn">Apply</button></div>
+          <p class="hint small" id="couponMsg" aria-live="polite"></p>
+        </div>
         <div class="order-sum" id="orderSum"></div>
         <details class="order-gift" id="orderGift" hidden open>
           <summary>Shop owner</summary>

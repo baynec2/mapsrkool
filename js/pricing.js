@@ -185,8 +185,19 @@
     };
   }
 
+  // The kinds of map a coupon code can be limited to.
+  const MAP_TYPES = { lattice: 'Street lattice', blocks: 'Layered blocks', topo: 'Topographic', print: '3D printed' };
+  const mapType = (s) => (!s ? null : s.kind === 'print' ? 'print' : MAP_TYPES[s.style] && s.style !== 'print' ? s.style : 'lattice');
+
+  /** Take a coupon's percentage off the map (not the shipping, which is charged at cost). */
+  function applyCoupon(q, coupon) {
+    if (!q.ok || !coupon) return q;
+    const discount = money(q.made * coupon.percent / 100);
+    return Object.assign({}, q, { discount, coupon: { code: coupon.code, percent: coupon.percent }, total: money(q.made - discount + q.shipping) });
+  }
+
   const fmt = (v) => '$' + (Math.round(v) === v ? v.toFixed(0) : v.toFixed(2));
 
-  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, fmt };
+  root.LMPrice = { RATES, DEFAULTS, mergeRates, quote, applyCoupon, MAP_TYPES, mapType, fmt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.LMPrice;
 })(typeof window !== 'undefined' ? window : globalThis);

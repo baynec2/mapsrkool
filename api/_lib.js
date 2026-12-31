@@ -11,6 +11,7 @@
  * Order files (and free orders, which never touch Stripe) live in private Blob storage under orders/<ref>/.
  * Paid orders live in Stripe: each paid checkout holds the amount on the customer's card (manual
  * capture) until the shop accepts (capture) or declines (cancel) it from the admin page.
+ * Coupon codes live in Stripe too (api/_coupons.js).
  * PaymentIntent metadata carries the order number, and "shipped" once it's sent.
  */
 'use strict';

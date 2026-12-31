@@ -38,6 +38,8 @@ function orderOf(cs) {
     place: (cs.metadata && cs.metadata.place) || '',
     created: cs.created,
     amount: cs.amount_total,
+    coupon: (cs.metadata && cs.metadata.coupon) || '',
+    discount: (cs.total_details && cs.total_details.amount_discount) || 0,
     status: pi ? statusOf(pi) : 'unpaid',
     holdUntil: pi && pi.status === 'requires_capture' ? pi.created + 7 * DAY : null,
     name: cust.name || (cs.metadata && cs.metadata.customer) || '',

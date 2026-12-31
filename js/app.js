@@ -2006,6 +2006,7 @@
   // The price comes from the server (/api/quote, current rates); offline it falls back to the
   // default rates in pricing.js and is marked as an estimate. The server prices orders again.
   var quoteTimer = null, quoteSeq = 0, lastQuote = null;
+  let coupon = ''; // the coupon code being used; the server checks it with every quote
   function scheduleQuote() { clearTimeout(quoteTimer); quoteTimer = setTimeout(refreshQuote, 250); }
   function quoteSettings() {
     if (st.mode === 'print') return { kind: 'print', W: st.W, H: st.H, print: st.print, label: resolvedLabel(cur && cur.center), icons: st.print.on.icons ? st.icons : [] };
@@ -2017,7 +2018,7 @@
     try {
       const s = quoteSettings();
       try {
-        const r = await fetch('/api/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: s }) });
+        const r = await fetch('/api/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ settings: s, coupon: coupon || undefined }) });
         if (!r.ok) throw new Error(String(r.status));
         q = await r.json();
       } catch (e) { q = Object.assign(LMPrice.quote(s), { payments: false, offline: true }); }
@@ -2029,8 +2030,10 @@
   const fmt = (v) => LMPrice.fmt(v);
   function quoteTable(q) {
     return `<table class="q-table">${q.lines.map((l) => `<tr><td>${esc(l.label)}</td><td>${fmt(l.amount)}</td></tr>`).join('')}
-<tr><td>Packing and shipping (US)</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
+${q.coupon ? `<tr class="off"><td>Coupon ${esc(q.coupon.code)} (${q.coupon.percent}% off)</td><td>−${fmt(q.discount)}</td></tr>` : ''}<tr><td>Packing and shipping (US)</td><td>${fmt(q.shipping)}</td></tr><tr class="total"><td>Total</td><td>${fmt(q.total)}</td></tr></table>`;
   }
+  /** "$120 − $24 + $29 US shipping" */
+  const priceParts = (q) => `${fmt(q.made)}${q.coupon ? ` − ${fmt(q.discount)}` : ''} + ${fmt(q.shipping)} US shipping`;
   // the price bar stays pinned to the bottom of the options panel, so every change shows its price
   var shownTotal = null, flashTimer = null, quoteInView = false;
   function renderPriceBar(q) {
@@ -2039,7 +2042,7 @@
     const closed = !q.ok || q.accepting === false;
     bar.classList.toggle('closed', closed);
     $('pbTotal').textContent = !q.ok ? 'Get in touch' : q.accepting === false ? 'Not taking orders' : fmt(q.total);
-    $('pbSub').textContent = !q.ok ? 'too big to order online' : q.accepting === false ? 'right now' : `${fmt(q.made)} + ${fmt(q.shipping)} US shipping${q.offline ? ' · estimate' : ''}`;
+    $('pbSub').textContent = !q.ok ? 'too big to order online' : q.accepting === false ? 'right now' : `${priceParts(q)}${q.offline ? ' · estimate' : ''}`;
     const d = $('pbDelta');
     if (q.ok && shownTotal != null && q.total !== shownTotal) {
       const diff = q.total - shownTotal;
@@ -2079,11 +2082,37 @@
     const closed = q.accepting === false;
     const open = el.querySelector('details') && el.querySelector('details').open;
     el.innerHTML = `<div class="q-head"><span>We make it and ship it to you</span><b>${fmt(q.total)}</b></div>
-<p class="q-sub">${fmt(q.made)} + ${fmt(q.shipping)} US shipping · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>
+<p class="q-sub">${priceParts(q)} · made in ${q.days[0]}–${q.days[1]} days${q.offline ? ' · estimate' : ''}</p>${coupon ? `<p class="q-sub q-coupon${q.coupon ? '' : ' err'}">${esc(couponText(q))}</p>` : ''}
 <details${open ? ' open' : ''}><summary>What’s in the price</summary>${quoteTable(q)}</details>${closed ? `<p class="q-note q-closed">${esc(q.reason)}</p>` : ''}`;
     $('orderBtn').textContent = closed && !maker ? 'Not taking orders right now' : `Order this map · ${fmt(q.total)}`;
     $('orderBtn').disabled = closed && !maker;
   }
+
+  const couponText = (q) => (!coupon ? '' : q && q.coupon ? `Coupon ${q.coupon.code}: ${q.coupon.percent}% off your map.` : (q && q.couponError) || 'We couldn’t check that coupon code right now. Please try again.');
+  const typedCoupon = () => $('couponIn').value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const couponOn = () => !!(lastQuote && lastQuote.coupon);
+  function renderCoupon() {
+    $('couponMsg').textContent = couponText(lastQuote);
+    $('couponMsg').classList.toggle('err', !couponOn());
+    $('couponBtn').textContent = couponOn() && typedCoupon() === coupon ? 'Remove' : 'Apply';
+  }
+  /** Use what's typed in the coupon box (nothing typed: no coupon). True if the price is now right. */
+  async function useCoupon(code) {
+    coupon = code;
+    $('couponBtn').disabled = true;
+    $('orderStatus').textContent = ''; // it may be about the last code
+    clearTimeout(quoteTimer);
+    await refreshQuote();
+    $('couponBtn').disabled = false;
+    renderOrderQuote(); orderMode();
+    return !coupon || couponOn();
+  }
+  $('couponBtn').addEventListener('click', () => {
+    if (couponOn() && typedCoupon() === coupon) $('couponIn').value = '';
+    useCoupon(typedCoupon());
+  });
+  $('couponIn').addEventListener('input', renderCoupon);
+  $('couponIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); useCoupon(typedCoupon()); } }); // not "send the order"
 
   const ORDER_LIMIT = 4.2e6; // Vercel functions take at most 4.5 MB per request
   const paying = () => !!(lastQuote && lastQuote.payments);
@@ -2097,6 +2126,8 @@
     $('orderEmailLbl').innerHTML = gift ? 'Their email <small class="opt">(optional)</small>' : 'Email';
     $('orderAddrLbl').innerHTML = gift ? 'Their address <small class="opt">(optional)</small>' : 'Shipping address';
     $('orderAddr').hidden = pay;
+    $('orderCoupon').hidden = !pay || !(q && q.ok);
+    renderCoupon();
     $('orderIntro').textContent = gift ? 'A free order: nothing is charged and nobody is emailed. The full print files are saved, and the order shows in /admin until you mark it given.'
       : closed ? q.reason : pay
       ? `We make the map you’ve designed and ship it to you. On the next page Stripe holds the amount on your card; you’re only charged once we accept your order, within ${(q && q.confirmDays) || 2} days.`
@@ -2122,12 +2153,15 @@
     if (!result || dirty || needsFetch()) await run(true);
     return !!result && !dirty;
   }
+  function renderOrderQuote() {
+    const q = lastQuote;
+    $('orderQuote').innerHTML = q && q.ok ? quoteTable(q) : q ? `<p class="q-note">${esc(q.reason)}</p>` : '';
+  }
   $('orderBtn').addEventListener('click', async () => {
     if (!(await ensureBuilt())) return;
     await refreshQuote();
     $('orderSum').textContent = designSummary({ place: place || 'Your map', areaText: cur.areaText, center: `${cur.center[0].toFixed(5)}, ${cur.center[1].toFixed(5)}` });
-    const q = lastQuote;
-    $('orderQuote').innerHTML = q && q.ok ? quoteTable(q) : q ? `<p class="q-note">${esc(q.reason)}</p>` : '';
+    renderOrderQuote();
     $('orderStatus').textContent = ''; $('orderStatus').classList.remove('err');
     orderMode();
     $('orderDlg').showModal();
@@ -2142,6 +2176,8 @@
     if ((!gift || v('email')) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('email'))) return say('Please give a valid email address.', true);
     if (!gift && !paying() && !v('address')) return say('Please give a shipping address.', true);
     if (gift && !f.elements.makerpw.value) return say('Enter the admin password to make a free order.', true);
+    // a code that's typed but not applied (or that doesn't work here) is settled before any money is
+    if (!gift && paying() && (typedCoupon() !== coupon || (coupon && !couponOn())) && !(await useCoupon(typedCoupon()))) return say(`${couponText(lastQuote)} To order at the full price, clear the code.`, true);
     $('orderSend').disabled = true;
     try {
       say('Packing up your design…');
@@ -2159,7 +2195,7 @@
         zip = await slim.generateAsync({ type: 'base64', compression: 'DEFLATE' });
       }
       const body = {
-        name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'), gift,
+        name: v('name'), email: v('email'), address: v('address'), notes: v('notes'), website: v('website'), gift, coupon: !gift && couponOn() ? coupon : undefined,
         design: { place: meta.place, summary: designSummary(meta), settings: { meta, settings: built } },
         preview: await previewPNG(), zip, zipName: slug + '.zip',
       };
@@ -2172,6 +2208,7 @@
       const r = await fetch('/api/order', { method: 'POST', headers, body: json });
       let out = {};
       try { out = await r.json(); } catch (err) { /* not JSON */ }
+      if (out.couponError) await useCoupon(coupon); // e.g. someone used it a minute ago: show the price without it
       if (!r.ok) throw new Error(out.error || (r.status === 404 || r.status === 501 ? 'Ordering only works on the live site.' : `The order couldn’t be sent (${r.status}).`));
       let uploaded = !out.upload;
       if (out.upload) {
