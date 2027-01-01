@@ -30,13 +30,13 @@ function view(pc) {
   return {
     id: pc.id, code: pc.code, created: pc.created, batch: c && typeof c === 'object' ? c.id : c,
     percent: c && typeof c === 'object' ? c.percent_off : null,
-    types: typesOf(pc), woods: woodsOf(pc), maxIn: Number(pc.metadata && pc.metadata.maxIn) || 0, maxLayers: Number(pc.metadata && pc.metadata.maxLayers) || 0, noShip: !!(pc.metadata && pc.metadata.noShip), note: (pc.metadata && pc.metadata.note) || '', cardText: (pc.metadata && pc.metadata.cardText) || '',
+    types: typesOf(pc), woods: woodsOf(pc), maxIn: Number(pc.metadata && pc.metadata.maxIn) || 0, maxLayers: Number(pc.metadata && pc.metadata.maxLayers) || 0, noPrinted: !!(pc.metadata && pc.metadata.noPrinted), noShip: !!(pc.metadata && pc.metadata.noShip), note: (pc.metadata && pc.metadata.note) || '', cardText: (pc.metadata && pc.metadata.cardText) || '',
     status: pc.times_redeemed > 0 || (pc.metadata && pc.metadata.used) ? 'used' : pc.active ? 'unused' : 'off',
   };
 }
 
 /** What the map maker greys out. */
-const limitsOf = ({ types, woods, maxIn, maxLayers }) => ({ types, woods, maxIn, maxLayers });
+const limitsOf = ({ types, woods, maxIn, maxLayers, noPrinted }) => ({ types, woods, maxIn, maxLayers, noPrinted });
 
 /** The code, if it can be used on this design; otherwise throws an error to show the customer. */
 async function findCoupon(input, settings) {
@@ -77,7 +77,7 @@ async function makeCoupons(input) {
   if (!Number.isFinite(maxIn) || maxIn < 0 || maxIn > 100) throw bad('The biggest size must be a number of inches, or blank for no limit.');
   if (!Number.isInteger(maxLayers) || maxLayers < 0 || maxLayers > 12) throw bad('The most layers must be a whole number from 1 to 12, or blank for no limit.');
   const metadata = { app: APP, types: types.length === all.length ? '' : types.join(','), woods: woods.length === woodKeys.length ? '' : woods.join(','),
-    maxIn: maxIn ? String(maxIn) : '', maxLayers: maxLayers ? String(maxLayers) : '', noShip: b.noShip === true ? '1' : '', note: String(b.note || '').trim().slice(0, 200),
+    maxIn: maxIn ? String(maxIn) : '', maxLayers: maxLayers ? String(maxLayers) : '', noPrinted: b.noPrinted === true ? '1' : '', noShip: b.noShip === true ? '1' : '', note: String(b.note || '').trim().slice(0, 200),
     cardText: String(b.cardText || '').trim().slice(0, 200) };
   const coupon = await stripe().coupons.create({ percent_off: percent, duration: 'once', name: `${percent}% off your map`, metadata: { app: APP } });
   const made = [];
@@ -116,4 +116,14 @@ async function turnOff(id) {
   await stripe().promotionCodes.update(id, { active: false });
 }
 
-module.exports = { cleanCode, limitsOf, findCoupon, listCoupons, makeCoupons, claimFree, turnOff };
+/** Block (or allow) 3D-printed parts in wooden maps for a batch's unused codes, including ones already handed out. */
+async function setNoPrinted(batch, on) {
+  const codes = (await listCoupons()).filter((c) => c.batch === batch && c.status === 'unused' && c.noPrinted !== on);
+  for (let i = 0; i < codes.length; i += 5) { // a few at a time, to stay under Stripe's rate limit
+    const got = await Promise.allSettled(codes.slice(i, i + 5).map((c) => stripe().promotionCodes.update(c.id, { metadata: { noPrinted: on ? '1' : '' } })));
+    const failed = got.find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+}
+
+module.exports = { cleanCode, limitsOf, findCoupon, listCoupons, makeCoupons, claimFree, turnOff, setNoPrinted };

@@ -209,6 +209,7 @@
       <label>Biggest size, longest side <span><input type="number" id="cMaxIn" min="1" max="100" step="any" placeholder="any"> in</span></label>
       <label>Most layers <input type="number" id="cMaxLayers" min="1" max="12" step="1" placeholder="any"></label>
       <fieldset><legend>Woods and colours allowed</legend><div id="cWoods"></div></fieldset>
+      <fieldset><legend>3D-printed parts in wooden maps</legend><div><label><input type="checkbox" id="cPrinted" checked> Allow 3D-printed buildings and the colour 3D-printed base</label></div></fieldset>
       <p>Leave a box blank for no limit. Layers and woods don’t apply to fully 3D-printed maps. These aren’t printed on the card: the map maker greys out whatever the code doesn’t cover.</p>
     </div></details>
     <label>Your own text on the card (optional) <textarea id="cCardText" rows="2" maxlength="200"></textarea></label>
@@ -515,12 +516,12 @@
     const usedBy = new Map(((book && book.orders) || []).filter((o) => o.coupon).map((o) => [o.coupon, o]));
     const wasOpen = new Set([...$('batches').querySelectorAll('details[open]')].map((d) => d.dataset.batch));
     $('batches').innerHTML = [...groups].map(([id, list]) => {
-      const b = list[0], n = (s) => list.filter((c) => c.status === s).length;
+      const b = list.find((c) => c.status === 'unused') || list[0], n = (s) => list.filter((c) => c.status === s).length;
       const left = n('unused'), isFresh = !!fresh && list.some((c) => fresh.includes(c.code));
       const types = b.types.length ? b.types.map((t) => LMPrice.MAP_TYPES[t]).join(', ') + ' only' : 'Any type of map';
       const ship = [...LMPrice.couponLimits(b), ...(b.noShip ? ['no shipping'] : [])].map((x) => ` · ${esc(x)}`).join('');
       return `<article class="batch${isFresh ? ' fresh' : ''}">
-        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}${ship}</span>${left ? `<span class="do"><button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button><button type="button" data-cards="${esc(id)}">Print card${left === 1 ? '' : 's'}</button></span>` : ''}</div>
+        <div class="top"><span class="pct">${esc(b.percent)}% off</span><span class="meta">${esc(types)}${ship}</span>${left ? `<span class="do"><button type="button" data-copy="${esc(id)}">Copy ${left} unused code${left === 1 ? '' : 's'}</button><button type="button" data-cards="${esc(id)}">Print card${left === 1 ? '' : 's'}</button>${b.types.length && !b.types.includes('lattice') ? '' : `<button type="button" data-printed="${esc(id)}">${b.noPrinted ? 'Allow' : 'Block'} 3D-printed parts</button>`}</span>` : ''}</div>
         <div class="meta">${b.note ? `${esc(b.note)} · ` : ''}made ${when(b.created)} · ${n('used')} of ${list.length} used${n('off') ? ` · ${n('off')} turned off` : ''}</div>
         <details data-batch="${esc(id)}"${isFresh || wasOpen.has(id) ? ' open' : ''}><summary>Codes</summary><ul class="codes">${list.map((c) => codeRow(c, usedBy.get(c.code))).join('')}</ul></details>
       </article>`;
@@ -531,7 +532,7 @@
     const types = [...$('cTypes').querySelectorAll('input:checked')].map((x) => x.value), woods = [...$('cWoods').querySelectorAll('input:checked')].map((x) => x.value);
     $('cMake').disabled = true; couponSay('Making codes…');
     try {
-      const r = await api('POST', { action: 'make', count: +$('cCount').value, percent: +$('cPercent').value, types, woods, maxIn: +$('cMaxIn').value, maxLayers: +$('cMaxLayers').value, noShip: $('cNoShip').checked, note: $('cNote').value, cardText: $('cCardText').value }, '/api/coupons');
+      const r = await api('POST', { action: 'make', count: +$('cCount').value, percent: +$('cPercent').value, types, woods, maxIn: +$('cMaxIn').value, maxLayers: +$('cMaxLayers').value, noPrinted: !$('cPrinted').checked, noShip: $('cNoShip').checked, note: $('cNote').value, cardText: $('cCardText').value }, '/api/coupons');
       fresh = r.made;
       $('cNote').value = '';
       const listed = await loadCoupons();
@@ -542,12 +543,19 @@
   });
   $('batches').addEventListener('click', async (e) => {
     const cp = e.target.closest('button[data-copy]'), off = e.target.closest('button[data-off]');
-    const one = e.target.closest('button[data-print]'), all = e.target.closest('button[data-cards]');
+    const one = e.target.closest('button[data-print]'), all = e.target.closest('button[data-cards]'), pr = e.target.closest('button[data-printed]');
     if (one) printCards(coupons.filter((c) => c.id === one.dataset.print));
     else if (all) printCards(coupons.filter((c) => c.batch === all.dataset.cards && c.status === 'unused'));
     else if (cp) {
       const text = coupons.filter((c) => c.batch === cp.dataset.copy && c.status === 'unused').map((c) => c.code).join('\n');
       try { await navigator.clipboard.writeText(text); couponSay('Copied, one code per line.'); } catch (err) { couponSay('Your browser blocked copying. Open “Codes” and select them instead.', true); }
+    } else if (pr) {
+      const mine = coupons.filter((c) => c.batch === pr.dataset.printed && c.status === 'unused'), block = !mine[0].noPrinted;
+      pr.disabled = true; couponSay('Saving…');
+      try {
+        await api('POST', { action: 'printed', batch: pr.dataset.printed, noPrinted: block }, '/api/coupons');
+        if (await loadCoupons()) couponSay(`${mine.length === 1 ? `${mine[0].code} now` : `Those ${mine.length} codes now`} ${mine.length === 1 ? (block ? 'blocks' : 'allows') : block ? 'block' : 'allow'} 3D-printed parts in wooden maps. Cards already printed still work.`);
+      } catch (err) { pr.disabled = false; couponSay(err.message, true); }
     } else if (off) {
       const c = coupons.find((x) => x.id === off.dataset.off);
       if (!confirm(`Turn off ${c.code}? Whoever has it won’t be able to use it.`)) return;

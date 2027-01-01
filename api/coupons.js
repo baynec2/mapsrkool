@@ -1,12 +1,13 @@
 /*
  * api/coupons.js — coupon codes, for the admin page. Needs the admin password.
- *   GET                                           → { coupons: [{ id, code, percent, types, woods, maxIn, maxLayers, noShip, note, cardText, status, batch, created }] }
- *   POST { action: 'make', count, percent, types, woods?, maxIn?, maxLayers?, noShip, note, cardText? }  → { made: [codes], error? }: new single-use codes
+ *   GET                                           → { coupons: [{ id, code, percent, types, woods, maxIn, maxLayers, noPrinted, noShip, note, cardText, status, batch, created }] }
+ *   POST { action: 'make', count, percent, types, woods?, maxIn?, maxLayers?, noPrinted?, noShip, note, cardText? }  → { made: [codes], error? }: new single-use codes
  *   POST { action: 'off', id }                    → { ok }: stop an unused code from working
+ *   POST { action: 'printed', batch, noPrinted }  → { ok }: block or allow 3D-printed parts in wooden maps, for a batch's unused codes
  */
 'use strict';
 const { isAdmin, paymentsReady } = require('./_lib');
-const { listCoupons, makeCoupons, turnOff } = require('./_coupons');
+const { listCoupons, makeCoupons, turnOff, setNoPrinted } = require('./_coupons');
 
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
@@ -20,6 +21,7 @@ module.exports = async function handler(req, res) {
     if (req.method !== 'POST') { res.setHeader('Allow', 'GET, POST'); return res.status(405).json({ error: 'Use GET or POST.' }); }
     if (b && b.action === 'make') return res.status(200).json(await makeCoupons(b));
     if (b && b.action === 'off') { await turnOff(b.id); return res.status(200).json({ ok: true }); }
+    if (b && b.action === 'printed') { await setNoPrinted(String(b.batch || ''), b.noPrinted === true); return res.status(200).json({ ok: true }); }
     return res.status(400).json({ error: 'Unknown action.' });
   } catch (e) {
     console.error('coupons', e && e.message);

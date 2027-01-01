@@ -204,13 +204,14 @@
 
   /**
    * A coupon's limits: types and woods (lists of keys; empty means any), maxIn (longest side) and
-   * maxLayers (0 means any). Layers and woods don't apply to fully 3D-printed maps, which have neither.
+   * maxLayers (0 means any), noPrinted (no 3D-printed base or buildings in a wooden map). Layers and woods don't apply to fully 3D-printed maps, which have neither.
    */
   const typeNames = (c) => orList((c.types || []).map((t) => lower(MAP_TYPES[t])));
   const woodNames = (c) => orList((c.woods || []).map((w) => lower(MAP_WOODS[w])));
   /** The limits beyond map type, in words: ["up to 12 in", "up to 3 layers", "in birch or walnut"] */
   function couponLimits(c) {
-    return [c.maxIn ? `up to ${c.maxIn} in` : '', c.maxLayers ? `up to ${c.maxLayers} layer${c.maxLayers === 1 ? '' : 's'}` : '', c.woods && c.woods.length ? `in ${woodNames(c)}` : ''].filter(Boolean);
+    return [c.maxIn ? `up to ${c.maxIn} in` : '', c.maxLayers ? `up to ${c.maxLayers} layer${c.maxLayers === 1 ? '' : 's'}` : '', c.woods && c.woods.length ? `in ${woodNames(c)}` : '',
+      c.noPrinted ? 'without 3D-printed parts in wooden maps' : ''].filter(Boolean);
   }
   /** Why a coupon doesn't cover this design, as a sentence for the customer ('' if it does). */
   function couponProblem(c, s) {
@@ -220,6 +221,7 @@
     if (c.maxLayers && !print && Math.round(num(s.layers, 1)) > c.maxLayers) why.push(`only covers up to ${c.maxLayers} layer${c.maxLayers === 1 ? '' : 's'}`);
     const extra = c.woods && c.woods.length ? woodsUsed(s).filter((w) => !c.woods.includes(w)) : [];
     if (extra.length) why.push(`doesn’t cover ${orList(extra.map((w) => lower(MAP_WOODS[w] || w)))}, only ${woodNames(c)}`);
+    if (c.noPrinted && !print && s.style === 'lattice' && s.printBase) why.push(`doesn’t cover ${s.printBase.kind === 'buildings' ? '3D-printed buildings' : 'the 3D-printed base'}`);
     return why.length ? `That coupon code ${why.join('; it also ')}.` : '';
   }
 
