@@ -64,6 +64,7 @@ input[type=number]:hover, input[type=search]:hover, input[type=text]:hover, inpu
 select { appearance: none; padding-right: 26px; cursor: pointer;
   background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237489a0' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center; }
 select:disabled { opacity: .5; cursor: not-allowed; }
+.pb-kind label.no { opacity: .45; cursor: not-allowed; }
 :focus { outline: none; }
 input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--score); outline-offset: 1px; }
 input[type=number]:focus, input[type=search]:focus, input[type=text]:focus, input[type=email]:focus, textarea:focus, select:focus { border-color: var(--score); box-shadow: 0 0 0 3px var(--score-soft); outline: none; }

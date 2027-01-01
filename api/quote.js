@@ -4,7 +4,7 @@
  *        accepting (are we taking orders), reason (why not), confirmDays,
  *        and with a code: discount and coupon: { code, percent }, or couponError (why it doesn't work here;
  *        couponWrongMap: true if it would on a different design);
- *        couponLimits: { types, woods, maxIn, maxLayers } for either, so the maker can grey out the rest) }
+ *        couponLimits: { types, woods, maxIn, maxLayers, noPrinted } for either, so the maker can grey out the rest) }
  */
 'use strict';
 const { LMPrice, loadRates, paymentsReady, orderStatus, blobReady } = require('./_lib');

@@ -45,11 +45,12 @@
   // a logo engraved on the frame: rings traced from the picture, and a small copy of the picture (src) to trace again
   st.logo = Object.assign({ rings: null, src: '', name: '', size: 12, pos: 'bottom-right', invert: false }, saved.logo || {});
   st.topo = Object.assign({ method: 'balanced', custom: '', smooth: 1.5, minor: 0 }, saved.topo || {});
-  // what the coupon being used covers ({ types, woods, maxIn, maxLayers }), or null: the rest is greyed out (see applyLimits)
+  // what the coupon being used covers ({ types, woods, maxIn, maxLayers, noPrinted }), or null: the rest is greyed out (see applyLimits)
   let limits = null;
   const limit = (k) => (limits && ordering() && (Array.isArray(limits[k]) ? limits[k].length : limits[k]) ? limits[k] : null);
   const typeOk = (t) => !limit('types') || limit('types').includes(t);
   const woodOk = (w) => !limit('woods') || limit('woods').includes(w);
+  const printedOk = () => !limit('noPrinted'); // 3D-printed base or buildings in a wooden map
   const sizeOk = (mm) => !limit('maxIn') || mm <= (limit('maxIn') + 0.1) * MM_PER_IN;
   const NOT_COVERED = 'Your coupon doesn’t cover this';
   const off = (el, no) => { el.disabled = no; if (no) el.title = NOT_COVERED; else if (el.title === NOT_COVERED) el.title = ''; };
@@ -590,8 +591,10 @@
     for (const r of document.querySelectorAll('input[name="pbKind"]')) {
       r.checked = r.value === kind;
       // the colour plate colours the water itself, so it can't go under a water layer
-      r.disabled = (st.layers < 2 && r.value !== 'none') || (r.value === 'plate' && waterLayer());
-      r.closest('label').title = r.value === 'plate' && waterLayer() ? 'Not with water on its own layer: the printed base colours the water itself.' : '';
+      const no = r.value !== 'none' && !printedOk();
+      r.disabled = no || (st.layers < 2 && r.value !== 'none') || (r.value === 'plate' && waterLayer());
+      r.closest('label').classList.toggle('no', no);
+      r.closest('label').title = no ? NOT_COVERED : r.value === 'plate' && waterLayer() ? 'Not with water on its own layer: the printed base colours the water itself.' : '';
     }
     $('pbFields').hidden = !printedBase();
     $('pbFields').classList.toggle('k-bldg', bldg); $('pbFields').classList.toggle('k-plate', !bldg);
@@ -740,9 +743,12 @@
     st.cats.water.mode = on ? 'base' : (otherMode || 'outline');
     ensureMaterials(); normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
   }
+  /** A printed base chosen earlier but not in use (too few layers, another style) mustn't come back if the coupon doesn't cover it. */
+  function dropPrinted() { if (!printedOk() && !printedBase()) st.printBase.on = false; }
   function setLayers(n) {
     n = Math.max(1, Math.min(maxLayers(), n));
     if (n === st.layers) return;
+    dropPrinted();
     st.layers = n; resetModes(); normaliseIconModes(); renderLayerUI(); renderIcons(); changed();
   }
   $('lMinus').addEventListener('click', () => setLayers(st.layers - 1));
@@ -770,6 +776,7 @@
   document.querySelectorAll('#style button').forEach((b) => b.addEventListener('click', () => {
     if (st.style === b.dataset.v) return;
     const sch = currentScheme();
+    dropPrinted();
     st.style = b.dataset.v;
     st.widthScale = st.style === 'lattice' ? 1.4 : 1;
     if (st.style === 'lattice' && st.layers < 2) st.layers = 2;
@@ -1679,7 +1686,7 @@
   }
   /** Change the design to one the coupon covers, touching only what doesn't fit. True if anything changed. */
   function fitToCoupon() {
-    const before = JSON.stringify([st.mode, st.style, st.W, st.H, st.layers, st.materials]);
+    const now = () => JSON.stringify([st.mode, st.style, st.W, st.H, st.layers, st.materials, printedBase()]), before = now();
     const wooden = ['lattice', 'blocks', 'topo'].filter(typeOk);
     if (st.mode === 'print' ? !typeOk('print') : !wooden.length) document.querySelector(`#mode [data-v=${st.mode === 'print' ? 'laser' : 'print'}]`).click();
     if (st.mode !== 'print' && wooden.length && !typeOk(st.style)) document.querySelector(`#style [data-v=${wooden[0]}]`).click();
@@ -1690,9 +1697,10 @@
     }
     if (st.mode !== 'print') {
       if (st.layers > maxLayers()) setLayers(maxLayers());
+      if (!printedOk() && printedBase()) { st.printBase.on = false; changed(); }
       ensureMaterials(); fitWoods(); renderLayerUI(); renderIcons(); repaintPreview();
     }
-    return JSON.stringify([st.mode, st.style, st.W, st.H, st.layers, st.materials]) !== before;
+    return now() !== before;
   }
   function setMode(m) {
     st.mode = m;
@@ -2086,7 +2094,7 @@
   }
   /** "It covers topographic maps, up to 12 in, up to 3 layers." — woods are easier seen than read. */
   function coversText() {
-    if (!limits || !(limits.types.length || limits.woods.length || limits.maxIn || limits.maxLayers)) return '';
+    if (!limits || !(limits.types.length || limits.woods.length || limits.maxIn || limits.maxLayers || limits.noPrinted)) return '';
     const what = LMPrice.couponLimits(Object.assign({}, limits, { woods: [] }));
     const words = [limits.types.length ? `${LMPrice.typeNames(limits)} maps` : what.length ? 'maps' : '', ...what].filter(Boolean).join(', ').replace(/^maps, /, 'maps ');
     return `${words ? ` It covers ${words}.` : ''} Anything it doesn’t cover is greyed out.`;
