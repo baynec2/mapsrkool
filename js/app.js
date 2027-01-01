@@ -415,12 +415,14 @@
 
   // ---------------- layer controls ----------------
   const woodColor = (k, N) => LMExport.layerColor(k, N, st.materials);
+  /** A bottom board the coupon covers: black if it can be, else something that stands out from the board above. */
+  const baseWood = (above) => (woodOk('black') ? 'black' : limit('woods').find((w) => w !== above) || above);
   /** Keep one material per layer when the layer count changes. */
   function ensureMaterials() {
     const N = st.layers, m = Array.isArray(st.materials) && st.materials.length ? st.materials : LMExport.schemeMaterials('birch-black', N);
     const top = m[m.length - 1] || 'birch';
     if (N === 1) { st.materials = [top]; return; }
-    const out = [m.length > 1 || N === 1 ? m[0] : 'black', ...m.slice(1, N)];
+    const out = [m.length > 1 || N === 1 ? m[0] : baseWood(top), ...m.slice(1, N)];
     while (out.length < N) out.push(top);
     st.materials = out;
   }
@@ -632,6 +634,7 @@
     if (!r.checked) return;
     st.printBase.on = r.value !== 'none';
     if (r.value !== 'none') st.printBase.kind = r.value;
+    if (!plateBase() && !woodOk(st.materials[0])) st.materials[0] = baseWood(st.materials[1]); // the wooden board is back
     // printed buildings need the buildings, and not raised in wood
     const b = st.cats.buildings;
     if (r.value === 'buildings' && (!b.on || typeof b.mode === 'number')) { b.on = true; b.mode = 'engrave'; }
